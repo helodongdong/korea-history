@@ -1,0 +1,498 @@
+/*
+ * teacher.js — 교사 화면 (교실 스크린)
+ * 진행판 · 접속 QR · 진단 퀴즈 · 학생 글 · 결과 · 설정
+ */
+var TeacherView = (function () {
+  'use strict';
+  var $ = U.$, esc = U.esc;
+  var S = { root: null, pin: '', settings: null, content: null, state: null, tab: 'board', timer: null, report: null, reportScope: 'cls', bigFeed: false };
+
+  var TABS = [
+    ['board', '🗺️ 진행판'], ['qr', '📱 접속 QR'], ['diag', '📝 진단 퀴즈'],
+    ['subs', '💬 학생 글'], ['report', '📊 결과'], ['settings', '⚙️ 설정']
+  ];
+  var EVENTS = [
+    { title: '1910년 8월 29일', sub: '나라의 주권을 빼앗기다 — 국권 피탈' },
+    { title: '1919년 3월 1일', sub: '“대한 독립 만세!” 전국에 울려 퍼진 함성' },
+    { title: '1945년 8월 15일', sub: '광복 — 우리 땅에 다시 해가 뜨다' }
+  ];
+  var ERAS = [
+    { from: 1910, to: 1919, name: '무단 통치', cls: 'era1' },
+    { from: 1919, to: 1931, name: '문화 통치', cls: 'era2' },
+    { from: 1931, to: 1945, name: '민족 말살 통치', cls: 'era3' }
+  ];
+
+  function init(root) {
+    S.root = root;
+    document.body.classList.add('teacher');
+    var pin = sessionStorage.getItem('kh_pin');
+    if (pin) login(pin, true); else renderLogin();
+  }
+
+  function renderLogin(msg) {
+    S.root.innerHTML = '<div class="center-card login"><div class="big-emoji">🔐</div><h2>교사 화면</h2>' +
+      (msg ? '<p class="notice">' + esc(msg) + '</p>' : '') +
+      '<input id="pin" class="input pin" type="password" inputmode="numeric" placeholder="PIN" autocomplete="off">' +
+      '<button class="btn primary big" id="go">들어가기</button>' +
+      (Api.local ? '<p class="muted small">로컬 체험 모드의 PIN은 1234예요.</p>' : '') + '</div>' + U.localBadge();
+    var go = function () { login($('#pin').value.trim()); };
+    $('#go').onclick = go;
+    $('#pin').onkeydown = function (e) { if (e.key === 'Enter') go(); };
+    $('#pin').focus();
+  }
+
+  function login(pin, silent) {
+    Api.call('tLogin', { pin: pin }).then(function (d) {
+      S.pin = pin;
+      sessionStorage.setItem('kh_pin', pin);
+      S.settings = d.settings;
+      S.content = d.content;
+      U.syncTime(d.now);
+      renderShell();
+      poll();
+      setInterval(tick, 500);
+    }).catch(function (e) {
+      sessionStorage.removeItem('kh_pin');
+      renderLogin(silent ? '' : e.message);
+    });
+  }
+
+  function T(action, data) { return Api.call(action, Object.assign({ pin: S.pin }, data || {})); }
+
+  function setSettings(patch) {
+    return T('tSet', { patch: patch }).then(function (d) {
+      S.settings = d.settings;
+      U.syncTime(d.now);
+      renderTop();
+      renderTab(true);
+    }).catch(function (e) { U.toast(e.message); });
+  }
+
+  // ---------------- 틀 ----------------
+  function renderShell() {
+    S.root.innerHTML = '<div class="t-wrap"><header class="t-top" id="t-top"></header>' +
+      '<nav class="t-tabs">' + TABS.map(function (t) { return '<button data-tab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</nav>' +
+      '<section id="t-body"></section></div>' + U.localBadge();
+    U.$all('.t-tabs button').forEach(function (b) {
+      b.onclick = function () { S.tab = b.dataset.tab; renderTab(true); };
+    });
+    renderTop();
+    renderTab(true);
+  }
+
+  function renderTop() {
+    var s = S.settings;
+    $('#t-top').innerHTML =
+      '<div class="t-title">🎴 1910–1945, 나의 인물로 살아보기</div>' +
+      '<div class="t-ctrl"><span class="lbl">반</span><div class="seg">' + CONFIG.CLASSES.map(function (c) {
+        return '<button data-cls="' + esc(c) + '" class="' + (s['class'] === c ? 'on' : '') + '">' + esc(c) + '반</button>';
+      }).join('') + '</div></div>' +
+      '<div class="t-ctrl"><span class="lbl">차시</span><div class="seg">' + [1, 2, 3].map(function (n) {
+        return '<button data-lesson="' + n + '" class="' + (s.lesson === n ? 'on' : '') + '">' + n + '차시</button>';
+      }).join('') + '</div></div>' +
+      '<div class="t-ctrl timer"><span id="t-timer" class="t-timer">⏱ --:--</span><div class="seg small">' +
+      [3, 5, 10].map(function (m) { return '<button data-min="' + m + '">' + m + '분</button>'; }).join('') +
+      '<button data-min="0">끄기</button></div></div>';
+    U.$all('[data-cls]', $('#t-top')).forEach(function (b) {
+      b.onclick = function () {
+        if (b.dataset.cls === S.settings['class']) return;
+        if (!confirm(b.dataset.cls + '반 수업으로 바꿀까요?\n지금 접속한 모둠 화면은 모둠 선택 화면으로 돌아가요.')) return;
+        setSettings({ 'class': b.dataset.cls }).then(poll);
+      };
+    });
+    U.$all('[data-lesson]', $('#t-top')).forEach(function (b) {
+      b.onclick = function () {
+        var n = Number(b.dataset.lesson);
+        if (n === S.settings.lesson) return;
+        if (!confirm(n + '차시로 바꿀까요? 모든 모둠 화면이 ' + n + '차시로 넘어가요.')) return;
+        setSettings({ lesson: n });
+      };
+    });
+    U.$all('[data-min]', $('#t-top')).forEach(function (b) {
+      b.onclick = function () {
+        var m = Number(b.dataset.min);
+        setSettings({ timerEnd: m ? U.serverNow() + m * 60000 : 0 });
+      };
+    });
+    tick();
+  }
+
+  function tick() {
+    var el = $('#t-timer');
+    if (!el || !S.settings) return;
+    var end = Number(S.settings.timerEnd || 0);
+    var left = end - U.serverNow();
+    el.classList.toggle('over', !!end && left <= 0);
+    el.textContent = !end ? '⏱ --:--' : (left > 0 ? '⏱ ' + U.fmtTime(left) : '⏰ 시간 끝!');
+  }
+
+  // ---------------- 실시간 갱신 ----------------
+  function poll() {
+    clearTimeout(S.timer);
+    T('tState', { cls: S.settings['class'] }).then(function (d) {
+      U.syncTime(d.now);
+      var lessonChanged = d.settings.lesson !== S.settings.lesson || d.settings['class'] !== S.settings['class'];
+      if (d.settings.contentVersion !== S.settings.contentVersion) {
+        T('tLogin').then(function (x) { S.content = x.content; });
+      }
+      S.settings = d.settings;
+      S.state = d;
+      if (lessonChanged) renderTop();
+      renderTab(false);
+    }).catch(function (e) {
+      if (/PIN/.test(e.message)) { sessionStorage.removeItem('kh_pin'); location.reload(); }
+    }).then(function () {
+      S.timer = setTimeout(poll, CONFIG.POLL_MS);
+    });
+  }
+
+  // full=true: 탭 전체(입력칸 포함)를 다시 그림 / false: 움직이는 부분만
+  function renderTab(full) {
+    U.$all('.t-tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === S.tab); });
+    var body = $('#t-body');
+    if (full) { body.innerHTML = ''; body.dataset.tab = S.tab; }
+    var fn = TAB[S.tab];
+    if (fn) fn(body, full);
+  }
+
+  function seqFor(ch, lesson) { return Core.buildSequence(S.content.scenes, lesson || S.settings.lesson, ch); }
+  function charOf(n) { return S.content.characters.filter(function (c) { return c.num === n; })[0] || { name: '?', emoji: '🙂', job: '' }; }
+  function online(group) {
+    var t = (S.state && S.state.seen && S.state.seen[group]) || 0;
+    return U.serverNow() - t < Math.max(12000, CONFIG.POLL_MS * 4);
+  }
+
+  var TAB = {};
+
+  // ---------------- 진행판 ----------------
+  TAB.board = function (body, full) {
+    if (full) {
+      body.innerHTML = '<div class="board"><div class="board-main"><div class="timeline" id="timeline"></div><div class="group-cards" id="group-cards"></div></div>' +
+        '<div class="board-side"><div class="panel" id="gates"></div>' +
+        '<div class="panel"><h3>📣 전체 화면 이벤트</h3><div class="ev-presets">' +
+        EVENTS.map(function (e, i) { return '<button class="btn ghost" data-ev="' + i + '"><b>' + esc(e.title) + '</b><small>' + esc(e.sub) + '</small></button>'; }).join('') +
+        '</div><div class="ev-custom"><input id="ev-title" class="input" placeholder="직접 입력 (예: 1927년 2월 15일)"><input id="ev-sub" class="input" placeholder="작은 글씨 (선택)">' +
+        '<button class="btn primary" id="ev-send">보내기</button></div>' +
+        '<div id="ev-state"></div></div></div></div>';
+      U.$all('[data-ev]', body).forEach(function (b) {
+        b.onclick = function () { var e = EVENTS[Number(b.dataset.ev)]; sendEvent(e.title, e.sub); };
+      });
+      $('#ev-send').onclick = function () {
+        var t = $('#ev-title').value.trim();
+        if (!t) { U.toast('이벤트 제목을 적어 주세요.'); return; }
+        sendEvent(t, $('#ev-sub').value.trim());
+      };
+    }
+    var groups = (S.state && S.state.groups) || [];
+    renderTimeline(groups);
+    renderGates(groups);
+    var es = $('#ev-state');
+    if (es) {
+      var on = S.settings.eventOn && S.settings.event && S.settings.event.title;
+      es.innerHTML = on ? '<div class="ev-on">🔔 지금 모든 화면에 표시 중: <b>' + esc(S.settings.event.title) + '</b> <button class="btn danger" id="ev-off">끄기</button></div>'
+        : '<div class="muted small">버튼을 누르면 모든 모둠 화면이 그 장면으로 바뀌어요.</div>';
+      var off = $('#ev-off');
+      if (off) off.onclick = function () { setSettings({ eventOn: false }); };
+    }
+    renderGroupCards(groups);
+  };
+
+  function sendEvent(title, sub) {
+    setSettings({ event: { id: String(Date.now()), title: title, sub: sub }, eventOn: true });
+  }
+
+  function renderTimeline(groups) {
+    var el = $('#timeline');
+    if (!el) return;
+    var span = 1945 - 1910;
+    var pos = function (y) { return Math.max(0, Math.min(100, (y - 1910) / span * 100)); };
+    var html = '<div class="tl-eras">' + ERAS.map(function (e) {
+      return '<div class="tl-era ' + e.cls + '" style="left:' + pos(e.from) + '%;width:' + (pos(e.to) - pos(e.from)) + '%"><span>' + e.name + '</span></div>';
+    }).join('') + '</div><div class="tl-lanes" style="height:' + Math.max(1, groups.length) * 46 + 'px">';
+    groups.forEach(function (g, i) {
+      var c = charOf(g.char);
+      var seq = seqFor(g.char);
+      var idx = (g.pos && g.pos[String(S.settings.lesson)]) || 0;
+      var y = g.year || 1910;
+      // 같은 해 안에서도 진행도에 따라 조금씩 움직이게
+      var frac = seq.length ? idx / seq.length : 0;
+      var lo = seq.length ? seq[0].year || y : y;
+      var hi = seq.length ? seq[seq.length - 1].year || y : y;
+      var yy = seq.length && hi > lo ? lo + (hi - lo) * frac : y;
+      html += '<div class="tl-marker' + (online(g.group) ? '' : ' off') + '" style="left:' + pos(yy) + '%;top:' + (i * 46 + 4) + 'px" title="' + esc(c.name) + ' · ' + esc(g.title || '') + '">' +
+        '<span class="emo">' + esc(c.emoji) + '</span><span class="gn">' + g.group + '</span></div>';
+    });
+    html += '</div><div class="tl-axis">' + [1910, 1919, 1927, 1931, 1937, 1940, 1945].map(function (y) {
+      return '<span style="left:' + pos(y) + '%">' + y + '</span>';
+    }).join('') + '</div>';
+    if (!groups.length) html += '<div class="tl-empty">아직 접속한 모둠이 없어요. <b>📱 접속 QR</b> 탭을 화면에 띄워 주세요.</div>';
+    el.innerHTML = html;
+  }
+
+  function renderGates(groups) {
+    var el = $('#gates');
+    if (!el) return;
+    var lesson = S.settings.lesson;
+    var gates = {};
+    S.content.scenes.forEach(function (sc) {
+      if (sc.lesson === lesson && sc.type === '대기' && !gates[sc.gate || 1]) gates[sc.gate || 1] = sc;
+    });
+    var opened = Number((S.settings.gates || {})[String(lesson)] || 0);
+    var keys = Object.keys(gates).map(Number).sort(function (a, b) { return a - b; });
+    if (!keys.length) { el.innerHTML = '<h3>🔒 단계 열기</h3><p class="muted small">이 차시에는 대기 단계가 없어요.</p>'; return; }
+    el.innerHTML = '<h3>🔒 단계 열기 <small class="muted">' + lesson + '차시</small></h3>' + keys.map(function (k) {
+      var sc = gates[k];
+      var waiting = groups.filter(function (g) { return g.sceneId === sc.id; }).length;
+      var isOpen = opened >= k;
+      return '<div class="gate-row ' + (isOpen ? 'open' : '') + '"><span>' + (isOpen ? '✅' : '🔒') + ' ' + esc(sc.title) +
+        '<small>' + (isOpen ? '열림' : '기다리는 모둠 ' + waiting + ' / ' + groups.length) + '</small></span>' +
+        '<button class="btn ' + (isOpen ? 'ghost' : 'primary') + '" data-gate="' + k + '">' + (isOpen ? '닫기' : '열기') + '</button></div>';
+    }).join('');
+    U.$all('[data-gate]', el).forEach(function (b) {
+      b.onclick = function () {
+        var k = Number(b.dataset.gate);
+        var g = Object.assign({}, S.settings.gates || {});
+        g[String(lesson)] = opened >= k ? k - 1 : k;
+        setSettings({ gates: g });
+      };
+    });
+  }
+
+  function renderGroupCards(groups) {
+    var el = $('#group-cards');
+    if (!el || S.pauseCards) return;
+    var lesson = S.settings.lesson;
+    el.innerHTML = groups.map(function (g) {
+      var c = charOf(g.char);
+      var seq = seqFor(g.char);
+      var idx = (g.pos && g.pos[String(lesson)]) || 0;
+      var pct = seq.length ? Math.round(idx / seq.length * 100) : 0;
+      var on = online(g.group);
+      return '<div class="gcard' + (on ? '' : ' off') + '"><div class="gc-head"><span class="gc-emo">' + esc(c.emoji) + '</span>' +
+        '<span><b>' + g.group + '모둠</b> · ' + esc(c.name) + '<small>' + esc(c.job) + '</small></span>' +
+        '<span class="dot ' + (on ? 'on' : '') + '" title="' + (on ? '접속 중' : '연결 끊김') + '"></span></div>' +
+        '<div class="gc-scene">' + esc(idx >= seq.length && seq.length ? '✅ 차시 완료' : (g.title || '시작 전')) + '</div>' +
+        '<div class="progress"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="gc-foot"><span>' + idx + ' / ' + seq.length + '</span><span>🔴 ' + (g.stamps || 0) + '</span></div>' +
+        '<div class="gc-members">' + esc((g.members || []).join(' · ') || '모둠원 이름 없음') + '</div>' +
+        '<select class="gc-char" data-g="' + g.group + '" title="인물 바꾸기">' + S.content.characters.map(function (x) {
+          return '<option value="' + x.num + '"' + (x.num === g.char ? ' selected' : '') + '>' + esc(x.emoji + ' ' + x.name + ' (' + x.job + ')') + '</option>';
+        }).join('') + '</select></div>';
+    }).join('');
+    U.$all('.gc-char', el).forEach(function (sel) {
+      sel.onfocus = function () { S.pauseCards = true; };
+      sel.onblur = function () { S.pauseCards = false; };
+      sel.onchange = function () {
+        S.pauseCards = false;
+        T('tGroup', { cls: S.settings['class'], group: Number(sel.dataset.g), patch: { char: Number(sel.value) } })
+          .then(function () { U.toast('인물을 바꿨어요.'); poll(); }).catch(function (e) { U.toast(e.message); });
+      };
+    });
+  }
+
+  // ---------------- 접속 QR ----------------
+  TAB.qr = function (body, full) {
+    if (!full) return;
+    var base = U.baseUrl();
+    var g = base + '?view=group';
+    var q = base + '?view=quiz';
+    body.innerHTML = '<div class="qr-wrap">' +
+      '<div class="qr-card"><h2>🎴 모둠 참여</h2><div class="qr">' + U.qrSvg(g) + '</div><div class="qr-url">' + esc(g) + '</div><p>모둠당 아이패드 1대로 찍어요</p></div>' +
+      '<div class="qr-card"><h2>📝 진단 퀴즈</h2><div class="qr">' + U.qrSvg(q) + '</div><div class="qr-url">' + esc(q) + '</div><p>각자 휴대폰으로 찍어요</p></div>' +
+      '</div>' + (Api.local ? '<p class="notice center">로컬 체험 모드에서는 다른 기기에서 접속해도 데이터가 공유되지 않아요. 같은 브라우저의 새 탭으로 열어 보세요.</p>' : '');
+  };
+
+  // ---------------- 진단 퀴즈 ----------------
+  TAB.diag = function (body, full) {
+    var mode = S.settings.quizMode;
+    if (full) {
+      body.innerHTML = '<div class="diag-ctrl panel"><h3>📝 진단 퀴즈 열기 <small class="muted">' + esc(S.settings['class']) + '반</small></h3><div class="seg big">' +
+        [['off', '닫기'], ['pre', '사전 퀴즈 열기'], ['post', '사후 퀴즈 열기']].map(function (m) {
+          return '<button data-mode="' + m[0] + '">' + m[1] + '</button>';
+        }).join('') + '</div><p class="muted small">학생은 📱 접속 QR 탭의 “진단 퀴즈” QR로 들어와요. 같은 번호로 다시 내면 마지막 답으로 바뀌어요.</p></div>' +
+        '<div id="diag-live"></div><div id="diag-result"></div>';
+      U.$all('[data-mode]', body).forEach(function (b) {
+        b.onclick = function () { setSettings({ quizMode: b.dataset.mode }); };
+      });
+      loadReport('cls').then(function () { renderDiagResult(); });
+    }
+    U.$all('[data-mode]', body).forEach(function (b) { b.classList.toggle('on', b.dataset.mode === mode); });
+    var list = (S.state && S.state.diag) || [];
+    var pre = list.filter(function (d) { return d.phase === 'pre'; });
+    var post = list.filter(function (d) { return d.phase === 'post'; });
+    var cur = mode === 'pre' ? pre : mode === 'post' ? post : [];
+    var live = $('#diag-live');
+    var sig = mode + pre.length + '/' + post.length;
+    if (live.dataset.sig === sig) return;
+    live.dataset.sig = sig;
+    live.innerHTML = '<div class="diag-counts"><div class="stat"><span>사전</span><b>' + pre.length + '</b>명 제출</div>' +
+      '<div class="stat"><span>사후</span><b>' + post.length + '</b>명 제출</div></div>' +
+      (mode !== 'off' ? '<div class="name-chips">' + cur.slice().sort(function (a, b) { return a.number - b.number; }).map(function (d) {
+        return '<span class="chip">' + d.number + '번 ' + esc(d.name) + '</span>';
+      }).join('') + '</div>' : '');
+    if (!full) loadReport('cls').then(renderDiagResult);
+  };
+
+  function renderDiagResult() {
+    var el = $('#diag-result');
+    if (!el || !S.report) return;
+    el.innerHTML = diagChart(S.report);
+  }
+
+  // ---------------- 학생 글 ----------------
+  TAB.subs = function (body, full) {
+    var subs = (S.state && S.state.subs) || [];
+    if (full) {
+      body.innerHTML = '<div class="subs-ctrl"><label class="switch"><input type="checkbox" id="big-feed"' + (S.bigFeed ? ' checked' : '') + '> 스크린 표시 모드 (승인된 글만 크게)</label></div><div id="subs-list"></div>';
+      $('#big-feed').onchange = function () { S.bigFeed = this.checked; renderTab(true); };
+    }
+    var el = $('#subs-list');
+    var sig = JSON.stringify(subs.map(function (x) { return x.id + x.status; })) + S.bigFeed;
+    if (el.dataset.sig === sig) return;
+    el.dataset.sig = sig;
+    if (S.bigFeed) {
+      var ok = subs.filter(function (x) { return x.status === '승인'; });
+      el.innerHTML = '<div class="feed-big">' + (ok.length ? ok.slice().reverse().map(function (x) {
+        var c = charOf(x.char);
+        return '<div class="feed-card"><div class="fc-who">' + esc(c.emoji + ' ' + c.name) + '</div><div class="fc-text">' + esc(x.text) + '</div></div>';
+      }).join('') : '<p class="muted center">아직 공개된 글이 없어요.</p>') + '</div>';
+      return;
+    }
+    if (!subs.length) { el.innerHTML = '<p class="muted center">아직 들어온 글이 없어요.</p>'; return; }
+    el.innerHTML = '<div class="subs">' + subs.slice().reverse().map(function (x) {
+      var c = charOf(x.char);
+      return '<div class="sub st-' + esc(x.status) + '"><div class="sub-meta">' + x.group + '모둠 · ' + esc(c.emoji + ' ' + c.name) + ' · ' + x.lesson + '차시 <span class="badge">' + esc(x.status) + '</span></div>' +
+        '<div class="sub-text">' + esc(x.text) + '</div><div class="sub-act">' +
+        '<button class="btn primary" data-id="' + esc(x.id) + '" data-st="승인">승인(공개)</button>' +
+        '<button class="btn ghost" data-id="' + esc(x.id) + '" data-st="숨김">숨김</button></div></div>';
+    }).join('') + '</div>';
+    U.$all('[data-st]', el).forEach(function (b) {
+      b.onclick = function () {
+        T('tSub', { cls: S.settings['class'], id: b.dataset.id, status: b.dataset.st }).then(poll).catch(function (e) { U.toast(e.message); });
+      };
+    });
+  };
+
+  // ---------------- 결과 ----------------
+  function loadReport(scope) {
+    return T('tReport', { cls: scope === 'all' ? '' : S.settings['class'] }).then(function (r) { S.report = r; return r; })
+      .catch(function (e) { U.toast(e.message); });
+  }
+
+  TAB.report = function (body, full) {
+    if (!full) return;
+    body.innerHTML = '<div class="rep-ctrl"><div class="seg"><button data-scope="cls">' + esc(S.settings['class']) + '반</button><button data-scope="all">전체 반</button></div>' +
+      '<button class="btn ghost" id="rep-refresh">새로고침</button><button class="btn ghost" id="rep-copy">발표용 요약 복사</button></div><div id="rep"><div class="spinner"></div></div>';
+    var draw = function () {
+      U.$all('[data-scope]', body).forEach(function (b) { b.classList.toggle('on', b.dataset.scope === S.reportScope); });
+      loadReport(S.reportScope).then(function (r) { if (r) $('#rep').innerHTML = reportHtml(r); });
+    };
+    U.$all('[data-scope]', body).forEach(function (b) { b.onclick = function () { S.reportScope = b.dataset.scope; draw(); }; });
+    $('#rep-refresh').onclick = draw;
+    $('#rep-copy').onclick = function () {
+      if (!S.report) return;
+      var t = summaryText(S.report);
+      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { U.toast('복사했어요!'); }, function () { prompt('아래 내용을 복사하세요', t); });
+    };
+    draw();
+  };
+
+  function pct(v) { return v === null || v === undefined ? '–' : v + '%'; }
+
+  function diagChart(r) {
+    var qs = r.diagQuestions;
+    var hasPost = r.post.n > 0;
+    var head = '<div class="hero-row">' +
+      '<div class="hero"><span>사전 평균 정답률</span><b>' + pct(r.pre.avg) + '</b><small>' + r.pre.n + '명</small></div>' +
+      '<div class="hero-arrow">→</div>' +
+      '<div class="hero post"><span>사후 평균 정답률</span><b>' + pct(r.post.avg) + '</b><small>' + r.post.n + '명</small></div>' +
+      (r.matched.n ? '<div class="hero"><span>두 번 모두 푼 학생</span><b>' + r.matched.n + '명</b><small>그중 ' + r.matched.improved + '명 점수 상승 · ' + pct(r.matched.pre) + ' → ' + pct(r.matched.post) + '</small></div>' : '') +
+      '</div>';
+    var legend = '<div class="legend"><span><i class="sw pre"></i>사전</span>' + (hasPost ? '<span><i class="sw post"></i>사후</span>' : '') + '</div>';
+    var rows = qs.map(function (q, i) {
+      var a = r.pre.perQ[i], b = r.post.perQ[i];
+      return '<div class="qbar"><div class="qb-label" title="' + esc(q) + '"><b>' + (i + 1) + '</b> ' + esc(q) + '</div><div class="qb-bars">' +
+        '<div class="bar-line"><span class="track"><i class="bar pre" style="width:' + (a || 0) + '%" title="사전 ' + pct(a) + '"></i></span><span class="val">' + pct(a) + '</span></div>' +
+        (hasPost ? '<div class="bar-line"><span class="track"><i class="bar post" style="width:' + (b || 0) + '%" title="사후 ' + pct(b) + '"></i></span><span class="val">' + pct(b) + '</span></div>' : '') +
+        '</div></div>';
+    }).join('');
+    return '<div class="panel"><h3>📝 사전·사후 진단 결과 <small class="muted">' + esc(r.cls) + '</small></h3>' + head + legend + '<div class="qbars">' + rows + '</div></div>';
+  }
+
+  function reportHtml(r) {
+    var html = diagChart(r);
+    // 흥미 투표
+    var lessons = Object.keys(r.votes).sort();
+    html += '<div class="panel"><h3>🗳️ 차시별 흥미 투표</h3>' + (lessons.length ? '<div class="vote-grid">' + lessons.map(function (l) {
+      var v = r.votes[l];
+      var total = Object.keys(v).reduce(function (a, k) { return a + v[k]; }, 0);
+      var order = ['😆 정말 재밌었어요', '🙂 재밌었어요', '😐 그냥 그랬어요', '😴 지루했어요'];
+      Object.keys(v).forEach(function (k) { if (order.indexOf(k) < 0) order.push(k); });
+      var fun = (v[order[0]] || 0) + (v[order[1]] || 0);
+      return '<div class="vote-box"><h4>' + l + '차시 <small>' + total + '표 · 재밌었다 ' + Math.round(fun / total * 100) + '%</small></h4>' + order.map(function (k) {
+        var n = v[k] || 0;
+        return '<div class="vrow"><span class="vk">' + esc(k) + '</span><span class="vbar"><i style="width:' + (total ? n / total * 100 : 0) + '%" title="' + n + '표"></i></span><span class="vn">' + n + '</span></div>';
+      }).join('') + '</div>';
+    }).join('') + '</div>' : '<p class="muted">아직 투표가 없어요.</p>') + '</div>';
+    // 모둠별 참여
+    html += '<div class="panel"><h3>🙋 모둠별 참여 기록 <small class="muted">기록 ' + r.totalLogs + '건</small></h3>' + (r.groups.length ?
+      '<table class="tbl"><thead><tr><th>반</th><th>모둠</th><th>인물</th><th>선택</th><th>퀴즈</th><th>첫 시도 정답</th><th>투표</th><th>글</th></tr></thead><tbody>' +
+      r.groups.map(function (g) {
+        var c = charOf(g.char);
+        return '<tr><td>' + esc(g.cls) + '</td><td>' + g.group + '</td><td>' + esc(c.emoji + ' ' + c.name) + '</td><td>' + g.choice + '</td><td>' + g.quiz + '</td><td>' +
+          g.firstTry + (g.quiz ? ' <small>(' + Math.round(g.firstTry / g.quiz * 100) + '%)</small>' : '') + '</td><td>' + g.vote + '</td><td>' + g.write + '</td></tr>';
+      }).join('') + '</tbody></table>' : '<p class="muted">아직 기록이 없어요.</p>') + '</div>';
+    // 퀴즈별 정답률
+    if (r.quiz.length) {
+      html += '<div class="panel"><h3>❓ 수업 중 퀴즈 · 첫 시도 정답률</h3><div class="qbars">' + r.quiz.map(function (q) {
+        return '<div class="qbar"><div class="qb-label" title="' + esc(q.text) + '"><b>' + q.lesson + '차시</b> ' + esc(q.title) + ' <small class="muted">' + esc(q.text.slice(0, 40)) + '</small></div>' +
+          '<div class="qb-bars"><div class="bar-line"><span class="track"><i class="bar post" style="width:' + q.rate + '%" title="' + q.n + '모둠 중 ' + q.rate + '%"></i></span><span class="val">' + q.rate + '%</span></div></div></div>';
+      }).join('') + '</div></div>';
+    }
+    if (r.approvedSubs.length) {
+      html += '<div class="panel"><h3>💬 학생 목소리 (승인된 글)</h3>' + r.approvedSubs.map(function (t) { return '<blockquote>' + esc(t) + '</blockquote>'; }).join('') + '</div>';
+    }
+    return html;
+  }
+
+  function summaryText(r) {
+    var lines = ['[' + r.cls + '] 일제강점기 이벤트 수업 결과'];
+    lines.push('· 진단 퀴즈 평균 정답률: 사전 ' + pct(r.pre.avg) + ' (' + r.pre.n + '명) → 사후 ' + pct(r.post.avg) + ' (' + r.post.n + '명)');
+    if (r.matched.n) lines.push('· 두 번 모두 응시 ' + r.matched.n + '명 중 ' + r.matched.improved + '명 점수 상승');
+    Object.keys(r.votes).sort().forEach(function (l) {
+      var v = r.votes[l];
+      var total = Object.keys(v).reduce(function (a, k) { return a + v[k]; }, 0);
+      var fun = Object.keys(v).filter(function (k) { return /정말 재밌|재밌었어요/.test(k) && !/그냥/.test(k); }).reduce(function (a, k) { return a + v[k]; }, 0);
+      lines.push('· ' + l + '차시 흥미 투표: ' + total + '표 중 "재밌었다" ' + Math.round(fun / total * 100) + '%');
+    });
+    lines.push('· 참여 기록 ' + r.totalLogs + '건 (선택·퀴즈·투표·글)');
+    return lines.join('\n');
+  }
+
+  // ---------------- 설정 ----------------
+  TAB.settings = function (body, full) {
+    if (!full) return;
+    body.innerHTML = '<div class="settings">' +
+      '<div class="panel"><h3>🔄 콘텐츠 반영</h3><p>Google 시트의 <b>콘텐츠 · 인물 · 진단문항</b> 탭을 고친 뒤 누르면 학생 화면에 바로 반영돼요.</p><button class="btn primary" id="reload">시트 내용 반영하기</button></div>' +
+      '<div class="panel"><h3>🧹 반 기록 초기화</h3><p>리허설 뒤에 쓰세요. 선택한 반의 <b>모둠·기록·학생 글·진단 결과</b>가 모두 지워져요.</p>' +
+      '<div class="row"><select id="reset-cls" class="input">' + CONFIG.CLASSES.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('') + '</select>' +
+      '<button class="btn danger" id="reset">초기화</button></div></div>' +
+      '<div class="panel"><h3>ℹ️ 연결 정보</h3><p>' + (Api.local ? '<b>로컬 체험 모드</b> — js/config.js 에 API_URL을 넣으면 Google 시트와 연결돼요.' : 'Google 시트와 연결됨') + '</p>' +
+      '<p class="muted small">PIN은 Google 시트의 <b>설정</b> 탭에서 바꿀 수 있어요.</p>' +
+      '<button class="btn ghost" id="logout">로그아웃</button>' + (Api.local ? ' <button class="btn ghost" id="wipe">체험 데이터 모두 지우기</button>' : '') + '</div></div>';
+    $('#reload').onclick = function () {
+      T('tReload').then(function (d) { S.content = d.content; U.toast('반영했어요! (버전 ' + d.contentVersion + ')'); poll(); }).catch(function (e) { U.toast(e.message); });
+    };
+    $('#reset').onclick = function () {
+      var c = $('#reset-cls').value;
+      var typed = prompt(c + '반 기록을 모두 지워요. 계속하려면 "초기화"라고 입력하세요.');
+      if (typed !== '초기화') return;
+      T('tReset', { cls: c }).then(function () { U.toast(c + '반 기록을 지웠어요.'); poll(); }).catch(function (e) { U.toast(e.message); });
+    };
+    $('#logout').onclick = function () { sessionStorage.removeItem('kh_pin'); location.reload(); };
+    var wipe = $('#wipe');
+    if (wipe) wipe.onclick = function () { if (confirm('체험 데이터를 모두 지울까요?')) { MockStore.wipeAll(); Object.keys(localStorage).forEach(function (k) { if (k.indexOf('kh_') === 0) localStorage.removeItem(k); }); location.reload(); } };
+  };
+
+  return { init: init };
+})();

@@ -1,0 +1,9 @@
+{
+  "name": "korea-history-event-class",
+  "private": true,
+  "description": "일제강점기 3차시 이벤트 수업 웹앱",
+  "scripts": {
+    "build": "node tools/build-gs.js",
+    "test": "node tools/build-gs.js && node --test test/*.test.js"
+  }
+}
