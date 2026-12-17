@@ -104,12 +104,27 @@ var GroupView = (function () {
     return '<header class="g-head">' +
       '<div class="who"><span class="emo">' + esc(S.char.emoji) + '</span><span><b>' + esc(S.char.name) + '</b><small>' + esc(S.char.job) + ' · ' + S.group + '모둠</small></span></div>' +
       '<div class="head-right"><span id="timer-chip" class="timer-chip" hidden></span>' +
-      '<span class="stamp-count" title="도장">🔴 <b id="stamp-n">' + (S.g.stamps || 0) + '</b></span></div>' +
+      '<span class="stamp-count" title="도장">🔴 <b id="stamp-n">' + (S.g.stamps || 0) + '</b></span>' +
+      '<button class="g-exit" id="g-exit" title="모둠에서 나가 홈 화면으로">나가기</button></div>' +
       '<div class="progress"><i style="width:' + pct + '%"></i></div></header>';
+  }
+
+  // 나가기: 진행 기록은 서버에 남으므로 같은 모둠으로 다시 들어오면 이어서 할 수 있음
+  function bindExit() {
+    var b = $('#g-exit');
+    if (!b) return;
+    b.onclick = function () {
+      if ((U.store('queue') || []).length) { flush(); U.toast('아직 보내는 중인 기록이 있어요. 잠시 뒤 다시 눌러 주세요.'); return; }
+      if (!confirm('모둠에서 나갈까요?\n지금까지 한 활동은 저장돼 있어서, 같은 모둠 번호로 다시 들어오면 이어서 할 수 있어요.')) return;
+      stopPolling();
+      U.store('session', null);
+      location.href = U.baseUrl();
+    };
   }
 
   function render() {
     S.st = {};
+    setTimeout(bindExit, 0);
     window.scrollTo(0, 0);
     if (!S.seq.length) {
       S.root.innerHTML = header() + '<main class="scene"><div class="art">🛠️</div><h2>' + S.lesson + '차시 내용이 아직 없어요</h2><p class="muted">선생님의 안내를 기다려 주세요.</p></main>';
@@ -550,6 +565,7 @@ var GroupView = (function () {
 
   function renderEnd() {
     S.scene = null;
+    setTimeout(bindExit, 0);
     S.root.innerHTML = header() + '<main class="scene end"><div class="art">🎉</div><h2>' + S.lesson + '차시 활동을 모두 마쳤어요!</h2>' +
       '<div class="end-stamps">모은 도장 <b>' + (S.g.stamps || 0) + '</b>개</div>' +
       '<p>다른 모둠의 인물은 어떤 일을 겪었을까요?<br>' + esc(S.char.name) + '에게 일어난 일을 다른 모둠에게 이야기해 주세요.</p>' +

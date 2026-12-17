@@ -454,3 +454,5 @@ blockquote { margin: 8px 0; padding: 8px 14px; border-left: 4px solid var(--acce
 .demo-warn { background: #2b241c; color: #fff; border-radius: 14px; padding: 12px 16px; margin-bottom: 14px; }
 .demo-panel { border: 2px solid #2b241c; }
 .t-logout { margin-left: auto; padding: .45em .9em; font-size: .9em; }
+.g-exit { border: 2px solid var(--line); background: var(--card); color: var(--ink-2); border-radius: 99px; padding: 3px 12px; font-size: 14px; font-weight: 700; }
+.g-exit:active { transform: scale(.96); }
