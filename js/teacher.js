@@ -547,7 +547,8 @@ var TeacherView = (function () {
     if (dr) dr.onclick = function () { if (confirm('가상 데이터를 처음부터 다시 만들까요?')) { Demo.restart(); location.reload(); } };
     var dp = $('#demo-pause');
     if (dp) dp.onclick = function () { Demo.pause(!Demo.isPaused()); dp.textContent = Demo.isPaused() ? '▶ 가상 모둠 다시 움직이기' : '⏸ 가상 모둠 멈추기'; };
-    $('#logout').onclick = function () { sessionStorage.removeItem('kh_pin'); location.reload(); };
+    // 로그아웃하면 홈 화면으로 (주소의 ?view=teacher 를 지움)
+    $('#logout').onclick = function () { sessionStorage.removeItem('kh_pin'); location.href = U.baseUrl(); };
     var wipe = $('#wipe');
     if (wipe) wipe.onclick = function () { if (confirm('체험 데이터를 모두 지울까요?')) { MockStore.wipeAll(); Object.keys(localStorage).forEach(function (k) { if (k.indexOf('kh_') === 0) localStorage.removeItem(k); }); location.reload(); } };
   };
