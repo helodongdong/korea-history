@@ -228,3 +228,22 @@ test('리포트: 카드 분류 기록을 카드별·모둠별로 센다', () => 
   assert.strictEqual(g1.sort, 2);
   assert.strictEqual(g1.sortFirst, 2);
 });
+
+test('모둠이 다른 기기로 옮겨도 진행·도장·기록이 버려지지 않는다', () => {
+  const env = makeEnv();
+  env.ctx.setup();
+  ok(env.call({ action: 'join', cls: 'A', group: 3, members: ['가'], count: 1 }));
+  const base = { action: 'progress', cls: 'A', group: 3, lesson: 1, total: 21, title: 't', year: 1912 };
+  // 기기 X에서 5번까지 진행
+  for (let i = 1; i <= 5; i++) ok(env.call(Object.assign({}, base, { idx: i, sceneId: 'S' + i, stampsAdd: 1, seq: i, dev: 'X', logs: [{ sceneId: 'S' + i, type: 'quiz', value: '1', correct: true }] })));
+  // 같은 요청 재전송은 무시
+  assert.strictEqual(ok(env.call(Object.assign({}, base, { idx: 5, sceneId: 'S5', stampsAdd: 1, seq: 5, dev: 'X', logs: [] }))).stamps, 5);
+  // 기기 Y로 옮김: 번호가 1부터 다시 시작해도 반영
+  const r = ok(env.call(Object.assign({}, base, { idx: 6, sceneId: 'S6', stampsAdd: 1, seq: 1, dev: 'Y', logs: [{ sceneId: 'S6', type: 'vote', value: '😆' }] })));
+  assert.strictEqual(r.stamps, 6);
+  assert.strictEqual(r.pos['1'], 6);
+  assert.strictEqual(env.ss.getSheetByName('기록').getLastRow() - 1, 6, '기록 6건');
+  // 기기 이름 없이 보내던 예전 방식도 계속 동작
+  const old = ok(env.call(Object.assign({}, base, { idx: 7, sceneId: 'S7', stampsAdd: 0, seq: 3 })));
+  assert.strictEqual(old.pos['1'], 7);
+});

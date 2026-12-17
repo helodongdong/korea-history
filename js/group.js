@@ -530,10 +530,17 @@ var GroupView = (function () {
     enqueue({
       action: 'progress', cls: S.cls, group: S.group, lesson: S.lesson, idx: S.idx, total: S.seq.length,
       sceneId: nx ? nx.id : 'END', title: nx ? U.fillName(nx.title, S.char.name) : '✅ 차시 완료', year: nx ? nx.year : (sc && sc.year) || 0,
-      stampsAdd: stamps, seq: seqNo,
+      stampsAdd: stamps, seq: seqNo, dev: deviceId(),
       logs: logs.map(function (l) { l.time = t; return l; })
     });
     render();
+  }
+
+  // 이 기기만의 이름 (기기마다 재전송 번호를 따로 세기 위해)
+  function deviceId() {
+    var id = U.store('dev');
+    if (!id) { id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); U.store('dev', id); }
+    return id;
   }
 
   // ---------------- 보내기 대기열 (인터넷이 잠깐 끊겨도 잃어버리지 않게) ----------------

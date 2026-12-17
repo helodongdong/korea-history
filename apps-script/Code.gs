@@ -227,8 +227,12 @@ var Core = (function () {
       var result = S.withLock(function () {
         var g = findGroup(S, cls, group);
         if (!g) throw new Error('모둠 정보가 없어요. 다시 참여해 주세요.');
+        // 재전송 막기: 기기마다 번호를 따로 셈 (모둠이 다른 아이패드로 옮겨도 기록이 버려지지 않게)
         var seq = num(req.seq, 0);
-        if (seq && seq <= num(g.seq, 0)) return g; // 이미 반영된 요청(재전송)
+        var dev = str(req.dev).slice(0, 40);
+        g.seqs = g.seqs || {};
+        var last = dev ? num(g.seqs[dev], 0) : num(g.seq, 0);
+        if (seq && seq <= last) return g; // 이미 반영된 요청(재전송)
         fresh = true;
         var lesson = String(num(req.lesson, 1));
         g.pos = g.pos || {};
@@ -239,7 +243,11 @@ var Core = (function () {
         g.title = str(req.title);
         if (num(req.year, 0)) g.year = num(req.year, 0);
         g.stamps = num(g.stamps, 0) + num(req.stampsAdd, 0);
-        g.seq = seq || num(g.seq, 0);
+        if (dev && seq) {
+          g.seqs[dev] = seq;
+          var devs = Object.keys(g.seqs);
+          if (devs.length > 8) delete g.seqs[devs[0]];
+        } else g.seq = seq || num(g.seq, 0);
         g.updated = now();
         S.putGroup(g);
         return g;

@@ -102,16 +102,25 @@ var U = (function () {
 
   // 전체 화면 이벤트 (교사가 보낸 "1919년 3월 1일" 같은 장면)
   var shownEventId = null;
+  var shownAt = 0;
   var eventTimer = null;
   function showEvent(settings) {
     var el = $('#event-overlay');
     var ev = settings.event || {};
-    // auto(초)가 있으면 그 시간이 지나면 저절로 사라짐 (단계 열기와 함께 띄우는 장면)
-    var left = ev.auto ? Number(ev.id) + Number(ev.auto) * 1000 - serverNow() : 1;
+    // auto(초)가 있으면 이 화면에 나타난 때부터 그 시간이 지나면 저절로 사라짐 (단계 열기와 함께 띄우는 장면)
+    // 화면마다 서버 확인 시점이 달라도 모두 같은 시간 동안 보이게 함. 너무 늦게 들어온 화면에는 띄우지 않음.
+    var on = settings.eventOn && ev.title;
+    var left = 1;
+    if (on && ev.auto) {
+      var ms = Number(ev.auto) * 1000;
+      if (shownEventId === ev.id) left = shownAt + ms - Date.now();
+      else left = serverNow() - Number(ev.id) < ms + 20000 ? ms : 0;
+    }
     clearTimeout(eventTimer);
-    if (settings.eventOn && ev.title && left > 0) {
-      if (ev.auto) eventTimer = setTimeout(function () { showEvent(settings); }, Math.min(left, 60000) + 50);
+    if (on && left > 0) {
+      if (ev.auto) eventTimer = setTimeout(function () { showEvent(settings); }, left + 50);
       if (shownEventId !== ev.id || el.hidden) {
+        if (shownEventId !== ev.id) shownAt = Date.now();
         shownEventId = ev.id;
         el.innerHTML = '<div class="event-inner"><div class="event-bell">🔔</div>' +
           '<div class="event-title">' + esc(ev.title) + '</div>' +
@@ -121,9 +130,9 @@ var U = (function () {
         void el.offsetWidth;
         el.classList.add('play');
       }
-    } else if (!el.hidden) {
-      el.hidden = true;
-      el.innerHTML = '';
+    } else {
+      if (on && ev.auto) shownEventId = ev.id; // 이미 끝난 자동 이벤트는 다시 띄우지 않음
+      if (!el.hidden) { el.hidden = true; el.innerHTML = ''; }
     }
   }
 
