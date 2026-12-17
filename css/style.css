@@ -395,3 +395,48 @@ blockquote { margin: 8px 0; padding: 8px 14px; border-left: 4px solid var(--acce
 .fc-text { font-size: 1.6em; font-weight: 700; margin-top: 6px; }
 .switch { font-weight: 700; display: flex; gap: 8px; align-items: center; }
 .settings { max-width: 760px; }
+
+/* ---------- 2차시: 단톡방 ---------- */
+.t-단톡방 .art, .t-모아보기 .art { display: none; }
+.chat { margin-top: 12px; border-radius: 20px; overflow: hidden; background: #dfe6ec; box-shadow: var(--shadow); cursor: pointer; }
+.chat-bar { display: flex; justify-content: space-between; align-items: center; background: #3e5568; color: #fff; padding: 10px 16px; font-weight: 800; }
+.chat-bar small { opacity: .8; font-weight: 600; }
+.chat-list { padding: 12px 12px 4px; display: flex; flex-direction: column; gap: 8px; min-height: 120px; }
+.chat-typing { padding: 0 14px 12px 56px; }
+.msg { display: flex; gap: 8px; align-items: flex-start; animation: rise .25s; max-width: 88%; }
+.msg .av { flex: none; width: 38px; height: 38px; border-radius: 14px; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 1.05em; }
+.msg .who { font-size: .82em; color: #4a5a68; font-weight: 700; margin: 0 0 2px 2px; }
+.msg .bubble { background: #fff; border-radius: 4px 16px 16px 16px; padding: 8px 12px; line-height: 1.5; word-break: keep-all; }
+.msg.me { align-self: flex-end; }
+.msg.me .bubble { background: #cfe3f7; border-radius: 16px 4px 16px 16px; font-weight: 600; }
+.msg.ours .bubble { box-shadow: 0 0 0 3px var(--warn) inset; }
+.chat-date { text-align: center; }
+.chat-date span { display: inline-block; background: rgba(40, 60, 80, .18); color: #2e3e4c; font-size: .82em; padding: 3px 12px; border-radius: 99px; font-weight: 700; }
+.chat-news { background: #fff; border-left: 6px solid var(--no); border-radius: 10px; padding: 8px 12px; animation: rise .25s; }
+.chat-news b { color: var(--no); margin-right: 6px; }
+.chat-sys { text-align: center; color: #3d4a55; font-size: .9em; background: rgba(255, 255, 255, .55); border-radius: 10px; padding: 6px 10px; animation: rise .25s; }
+.reply-box { margin-top: 14px; background: #fff; border-radius: 18px; padding: 12px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; animation: rise .3s; }
+.reply-title { font-weight: 800; color: var(--blue); }
+.reply { text-align: left; border: 2px solid #b9cfe4; background: #f1f6fb; border-radius: 16px 4px 16px 16px; padding: 12px 14px; font-size: 1.02em; font-weight: 600; min-height: 52px; }
+.reply:active { transform: scale(.98); }
+
+/* ---------- 2차시: 카드 분류 ---------- */
+.sort-count { text-align: center; color: var(--ink-2); margin-top: 10px; }
+.sort-card { margin: 10px auto 16px; max-width: 520px; background: #fff; border: 3px solid var(--line); border-radius: 18px; padding: 26px 20px;
+  font-size: 1.25em; font-weight: 800; text-align: center; box-shadow: var(--shadow); animation: rise .3s; word-break: keep-all; }
+.sort-card.shake { animation: shake .35s; border-color: var(--no); }
+.sort-card.done { border-color: var(--ok); background: var(--ok-soft); }
+.sort-bins { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.sort-bin { border-radius: 16px; padding: 18px 10px; font-size: 1.1em; font-weight: 800; border: 3px solid; min-height: 70px; }
+.sort-bin.b0 { background: #e8f0f8; border-color: #8fb1d3; color: #24496e; }
+.sort-bin.b1 { background: #fbeee0; border-color: #ddb68a; color: #7a4a15; }
+.sort-bin.right { box-shadow: 0 0 0 4px var(--ok); }
+.sort-bin.wrong { opacity: .45; animation: shake .35s; }
+.sort-sum { text-align: center; margin: 14px 0; }
+.sort-sum .big { font-size: 2.4em; font-weight: 900; color: var(--accent); }
+.sort-list { list-style: none; padding: 0; display: grid; gap: 10px; }
+.sort-list li { border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; line-height: 1.5; }
+.sort-list li.b0 { background: #e8f0f8; }
+.sort-list li.b1 { background: #fbeee0; }
+.gate-ev { margin: -4px 0 8px 4px; }
+.t-단톡방 > h2 { display: none; }

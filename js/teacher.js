@@ -188,7 +188,8 @@ var TeacherView = (function () {
     renderGates(groups);
     var es = $('#ev-state');
     if (es) {
-      var on = S.settings.eventOn && S.settings.event && S.settings.event.title;
+      var ev0 = S.settings.event || {};
+      var on = S.settings.eventOn && ev0.title && !(ev0.auto && U.serverNow() > Number(ev0.id) + ev0.auto * 1000);
       es.innerHTML = on ? '<div class="ev-on">🔔 지금 모든 화면에 표시 중: <b>' + esc(S.settings.event.title) + '</b> <button class="btn danger" id="ev-off">끄기</button></div>'
         : '<div class="muted small">버튼을 누르면 모든 모둠 화면이 그 장면으로 바뀌어요.</div>';
       var off = $('#ev-off');
@@ -235,7 +236,8 @@ var TeacherView = (function () {
     var lesson = S.settings.lesson;
     var gates = {};
     S.content.scenes.forEach(function (sc) {
-      if (sc.lesson === lesson && sc.type === '대기' && !gates[sc.gate || 1]) gates[sc.gate || 1] = sc;
+      if (sc.lesson !== lesson || gates[sc.gate || 1]) return;
+      if (sc.type === '대기' || (sc.type === '모아보기' && sc.gate)) gates[sc.gate || 1] = sc;
     });
     var opened = Number((S.settings.gates || {})[String(lesson)] || 0);
     var keys = Object.keys(gates).map(Number).sort(function (a, b) { return a - b; });
@@ -244,18 +246,29 @@ var TeacherView = (function () {
       var sc = gates[k];
       var waiting = groups.filter(function (g) { return g.sceneId === sc.id; }).length;
       var isOpen = opened >= k;
+      var ev = gateEvent(sc);
       return '<div class="gate-row ' + (isOpen ? 'open' : '') + '"><span>' + (isOpen ? '✅' : '🔒') + ' ' + esc(sc.title) +
         '<small>' + (isOpen ? '열림' : '기다리는 모둠 ' + waiting + ' / ' + groups.length) + '</small></span>' +
-        '<button class="btn ' + (isOpen ? 'ghost' : 'primary') + '" data-gate="' + k + '">' + (isOpen ? '닫기' : '열기') + '</button></div>';
+        '<button class="btn ' + (isOpen ? 'ghost' : 'primary') + '" data-gate="' + k + '">' + (isOpen ? '닫기' : '열기' + (ev ? ' + 📣' : '')) + '</button></div>' +
+        (ev && !isOpen ? '<div class="gate-ev muted small">열면 모든 화면에 「' + esc(ev.title) + '」 장면이 8초 동안 나와요.</div>' : '');
     }).join('');
     U.$all('[data-gate]', el).forEach(function (b) {
       b.onclick = function () {
         var k = Number(b.dataset.gate);
         var g = Object.assign({}, S.settings.gates || {});
-        g[String(lesson)] = opened >= k ? k - 1 : k;
-        setSettings({ gates: g });
+        var opening = opened < k;
+        g[String(lesson)] = opening ? k : k - 1;
+        var ev = opening && gateEvent(gates[k]);
+        if (ev) setSettings({ gates: g, event: { id: String(U.serverNow()), title: ev.title, sub: ev.sub, auto: 8 }, eventOn: true });
+        else setSettings({ gates: g });
       };
     });
+  }
+
+  // 대기 장면의 선택지 칸: 1줄 = 큰 제목, 2줄 = 작은 글 → 열 때 모든 화면에 띄움
+  function gateEvent(sc) {
+    if (!sc || sc.type !== '대기' || !sc.options.length) return null;
+    return { title: sc.options[0], sub: sc.options.slice(1).join(' ') };
   }
 
   function renderGroupCards(groups) {
@@ -436,16 +449,23 @@ var TeacherView = (function () {
     }).join('') + '</div>' : '<p class="muted">아직 투표가 없어요.</p>') + '</div>';
     // 모둠별 참여
     html += '<div class="panel"><h3>🙋 모둠별 참여 기록 <small class="muted">기록 ' + r.totalLogs + '건</small></h3>' + (r.groups.length ?
-      '<table class="tbl"><thead><tr><th>반</th><th>모둠</th><th>인물</th><th>선택</th><th>퀴즈</th><th>첫 시도 정답</th><th>투표</th><th>글</th></tr></thead><tbody>' +
+      '<table class="tbl"><thead><tr><th>반</th><th>모둠</th><th>인물</th><th>선택</th><th>퀴즈</th><th>첫 시도 정답</th><th>카드 분류</th><th>투표</th><th>글</th></tr></thead><tbody>' +
       r.groups.map(function (g) {
         var c = charOf(g.char);
         return '<tr><td>' + esc(g.cls) + '</td><td>' + g.group + '</td><td>' + esc(c.emoji + ' ' + c.name) + '</td><td>' + g.choice + '</td><td>' + g.quiz + '</td><td>' +
-          g.firstTry + (g.quiz ? ' <small>(' + Math.round(g.firstTry / g.quiz * 100) + '%)</small>' : '') + '</td><td>' + g.vote + '</td><td>' + g.write + '</td></tr>';
+          g.firstTry + (g.quiz ? ' <small>(' + Math.round(g.firstTry / g.quiz * 100) + '%)</small>' : '') + '</td><td>' + (g.sort ? g.sortFirst + '/' + g.sort : '-') + '</td><td>' + g.vote + '</td><td>' + g.write + '</td></tr>';
       }).join('') + '</tbody></table>' : '<p class="muted">아직 기록이 없어요.</p>') + '</div>';
     // 퀴즈별 정답률
     if (r.quiz.length) {
       html += '<div class="panel"><h3>❓ 수업 중 퀴즈 · 첫 시도 정답률</h3><div class="qbars">' + r.quiz.map(function (q) {
         return '<div class="qbar"><div class="qb-label" title="' + esc(q.text) + '"><b>' + q.lesson + '차시</b> ' + esc(q.title) + ' <small class="muted">' + esc(q.text.slice(0, 40)) + '</small></div>' +
+          '<div class="qb-bars"><div class="bar-line"><span class="track"><i class="bar post" style="width:' + q.rate + '%" title="' + q.n + '모둠 중 ' + q.rate + '%"></i></span><span class="val">' + q.rate + '%</span></div></div></div>';
+      }).join('') + '</div></div>';
+    }
+    // 카드 분류: 많이 헷갈린 카드부터
+    if (r.sorts && r.sorts.length) {
+      html += '<div class="panel"><h3>🃏 카드 분류 · 한 번에 맞힌 비율 <small class="muted">많이 헷갈린 카드부터</small></h3><div class="qbars">' + r.sorts.map(function (q) {
+        return '<div class="qbar"><div class="qb-label"><b>' + q.lesson + '차시</b> ' + esc(q.card) + '</div>' +
           '<div class="qb-bars"><div class="bar-line"><span class="track"><i class="bar post" style="width:' + q.rate + '%" title="' + q.n + '모둠 중 ' + q.rate + '%"></i></span><span class="val">' + q.rate + '%</span></div></div></div>';
       }).join('') + '</div></div>';
     }
@@ -474,6 +494,9 @@ var TeacherView = (function () {
     if (!full) return;
     body.innerHTML = '<div class="settings">' +
       '<div class="panel"><h3>🔄 콘텐츠 반영</h3><p>Google 시트의 <b>콘텐츠 · 인물 · 진단문항</b> 탭을 고친 뒤 누르면 학생 화면에 바로 반영돼요.</p><button class="btn primary" id="reload">시트 내용 반영하기</button></div>' +
+      (Api.local ? '' : '<div class="panel"><h3>📥 차시 기본 내용 넣기</h3><p>시트의 <b>콘텐츠</b> 탭에 새 차시 장면을 넣어요. <b>고른 차시 줄만</b> 바뀌고, 다른 차시에서 고친 내용은 그대로예요.</p>' +
+        '<div class="row"><select id="imp-lesson" class="input"><option value="2">2차시</option><option value="3">3차시</option></select>' +
+        '<button class="btn primary" id="imp">넣기</button></div></div>') +
       '<div class="panel"><h3>🧹 반 기록 초기화</h3><p>리허설 뒤에 쓰세요. 선택한 반의 <b>모둠·기록·학생 글·진단 결과</b>가 모두 지워져요.</p>' +
       '<div class="row"><select id="reset-cls" class="input">' + CONFIG.CLASSES.map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '반</option>'; }).join('') +
       '<option value="T">T반 (테스트용)</option>' + '</select>' +
@@ -483,6 +506,17 @@ var TeacherView = (function () {
       '<button class="btn ghost" id="logout">로그아웃</button>' + (Api.local ? ' <button class="btn ghost" id="wipe">체험 데이터 모두 지우기</button>' : '') + '</div></div>';
     $('#reload').onclick = function () {
       T('tReload').then(function (d) { S.content = d.content; U.toast('반영했어요! (버전 ' + d.contentVersion + ')'); poll(); }).catch(function (e) { U.toast(e.message); });
+    };
+    var imp = $('#imp');
+    if (imp) imp.onclick = function () {
+      var n = Number($('#imp-lesson').value);
+      if (!confirm(n + '차시 줄을 기본 내용으로 바꿀까요?\n' + n + '차시에서 직접 고친 내용은 사라지고, 다른 차시는 그대로예요.')) return;
+      imp.disabled = true;
+      T('tImportLesson', { lesson: n }).then(function (d) {
+        S.content = d.content;
+        U.toast(n + '차시 장면 ' + d.added + '줄을 넣었어요!');
+        poll();
+      }).catch(function (e) { U.toast(e.message); }).then(function () { imp.disabled = false; });
     };
     $('#reset').onclick = function () {
       var c = $('#reset-cls').value;

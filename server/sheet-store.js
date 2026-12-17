@@ -99,7 +99,36 @@ var SheetStore = (function () {
 
   function toMs(v) { return v instanceof Date ? v.getTime() : Number(v) || 0; }
 
+  // 콘텐츠 탭에서 n차시 줄만 기본 내용(SEED)으로 바꿈. 다른 차시 줄(선생님이 고친 내용)은 그대로 둠.
+  function replaceLesson(n) {
+    var heads = Core.HEADERS.scenes;
+    var sh = sheet('scenes');
+    var last = sh.getLastRow();
+    var width = Math.max(heads.length, sh.getLastColumn());
+    var head = sh.getRange(1, 1, 1, width).getValues()[0].map(function (h) { return String(h).trim(); });
+    var lessonCol = head.indexOf('차시');
+    if (lessonCol < 0) throw new Error('콘텐츠 탭에 "차시" 머리글이 없어요.');
+    var rows = last >= 2 ? sh.getRange(2, 1, last - 1, width).getValues() : [];
+    var keep = rows.filter(function (r) { return Number(r[lessonCol]) !== n && r.some(function (v) { return String(v).trim() !== ''; }); });
+    var col = heads.map(function (p) { return head.indexOf(p[1]); });
+    var add = SEED.scenes.filter(function (r) { return Number(r.lesson) === n; }).map(function (r) {
+      var row = [];
+      for (var i = 0; i < width; i++) row.push('');
+      heads.forEach(function (p, i) { if (col[i] >= 0) { var v = r[p[0]]; row[col[i]] = v === undefined || v === null ? '' : String(v); } });
+      return row;
+    });
+    if (!add.length) throw new Error(n + '차시 기본 내용이 없어요.');
+    var all = keep.map(function (r) { return r.map(function (v) { return v === null || v === undefined ? '' : String(v); }); }).concat(add);
+    if (last >= 2) sh.getRange(2, 1, last - 1, width).clearContent();
+    var range = sh.getRange(2, 1, all.length, width);
+    range.setNumberFormat('@');
+    range.setValues(all);
+    range.setWrap(true).setVerticalAlignment('top');
+    return { lesson: n, added: add.length, kept: keep.length };
+  }
+
   return {
+    replaceLesson: replaceLesson,
     // ---------- 설정 ----------
     getSettings: function () {
       var c = getJson('settings');

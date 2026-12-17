@@ -360,6 +360,22 @@ var Core = (function () {
       return { content: normalizeContent(S.getContent()), contentVersion: s.contentVersion + 1 };
     },
 
+    // n차시 줄만 기본 내용으로 넣기 (다른 차시에서 고친 내용은 그대로)
+    tImportLesson: function (req, S, s) {
+      var n = num(req.lesson, 0);
+      if (n < 1 || n > 3) throw new Error('차시를 골라 주세요.');
+      if (!S.replaceLesson) throw new Error('로컬 체험 모드에서는 필요 없어요. (항상 기본 내용을 써요)');
+      var res;
+      S.withLock(function () {
+        res = S.replaceLesson(n);
+        S.reloadContent();
+        S.setSettings({ contentVersion: s.contentVersion + 1 });
+      });
+      res.content = normalizeContent(S.getContent());
+      res.contentVersion = s.contentVersion + 1;
+      return res;
+    },
+
     tReport: function (req, S, s) {
       return report(S, str(req.cls));
     }
@@ -412,9 +428,10 @@ var Core = (function () {
     var votes = {};
     var groups = {};
     var quiz = {};
+    var sorts = {};
     logs.forEach(function (l) {
       var gk = l.cls + '-' + l.group;
-      groups[gk] = groups[gk] || { cls: l.cls, group: Number(l.group), char: Number(l.char), choice: 0, quiz: 0, firstTry: 0, vote: 0, write: 0 };
+      groups[gk] = groups[gk] || { cls: l.cls, group: Number(l.group), char: Number(l.char), choice: 0, quiz: 0, firstTry: 0, vote: 0, write: 0, sort: 0, sortFirst: 0 };
       var G = groups[gk];
       if (l.type === 'vote') {
         votes[l.lesson] = votes[l.lesson] || {};
@@ -430,6 +447,13 @@ var Core = (function () {
         if (l.correct === 'Y') quiz[l.sceneId].first++;
       } else if (l.type === 'write') {
         G.write++;
+      } else if (l.type === 'sort') {
+        G.sort++;
+        if (l.correct === 'Y') G.sortFirst++;
+        var sk = l.sceneId + '|' + l.value;
+        sorts[sk] = sorts[sk] || { sceneId: l.sceneId, card: l.value, n: 0, first: 0 };
+        sorts[sk].n++;
+        if (l.correct === 'Y') sorts[sk].first++;
       }
     });
     var sceneTitle = {};
@@ -448,6 +472,11 @@ var Core = (function () {
       votes: votes,
       groups: Object.keys(groups).map(function (k) { return groups[k]; }).sort(function (a, b) { return a.cls === b.cls ? a.group - b.group : (a.cls < b.cls ? -1 : 1); }),
       quiz: quizList,
+      sorts: Object.keys(sorts).map(function (k) {
+        var x = sorts[k];
+        var t = sceneTitle[x.sceneId] || {};
+        return { sceneId: x.sceneId, lesson: t.lesson, title: t.title || x.sceneId, card: x.card, n: x.n, rate: Math.round(x.first / x.n * 1000) / 10 };
+      }).sort(function (a, b) { return a.rate - b.rate; }),
       totalLogs: logs.length,
       approvedSubs: subs.filter(function (x) { return x.status === '승인'; }).map(function (x) { return x.text; })
     };
@@ -474,7 +503,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Core;
  * 그 뒤로는 "시트"가 진짜 원본입니다. 수업 내용을 고칠 때는 시트를 고치세요.
  * (로컬 체험 모드에서는 이 파일 내용을 그대로 씁니다.)
  *
- * 장면 종류: 인물소개, 스토리, 선택, 퀴즈, 투표, 글쓰기, 대기
+ * 장면 종류: 인물소개, 스토리, 선택, 퀴즈, 투표, 글쓰기, 대기, 단톡방, 분류, 모아보기
  * 내용 쓰는 법
  *  - 줄바꿈 = 한 문장씩 나뉘어 보입니다.
  *  - "이름: 대사" 형식의 줄은 말풍선으로 보입니다.
@@ -656,9 +685,135 @@ var SEED = {
     { lesson: 1, id: 'L1-21', type: '스토리', year: 1919, title: '다음 이야기 예고', art: '🔔🇰🇷',
       text: '1919년 3월 1일.\n전국에서 "대한 독립 만세!" 소리가 울려 퍼지기 시작해요.\n그날, {이름}에게는 무슨 일이 일어날까요?\n**2차시에 계속…**' },
 
-    // =============================== 2차시 · 3차시 (12/20까지 채울 예정) ===============================
-    { lesson: 2, id: 'L2-01', type: '대기', year: 1919, title: '2차시 준비 중', art: '🛠️', gate: 1,
-      text: '2차시 「1919, 그날의 단톡방」은 준비 중이에요.\n선생님의 안내를 기다려 주세요.' },
+    // =============================== 2차시: 1919 ~ 1920년대 「1919, 그날의 단톡방」 ===============================
+    // 단톡방 쓰는 법: "이름: 메시지" 한 줄이 말풍선 하나, {이름}: 은 우리 인물(오른쪽),
+    //   [속보] 로 시작하면 뉴스 속보, [ ] 안에만 쓰면 날짜 구분선, 이름 없는 줄은 안내 문구
+    //   선택지가 있으면 마지막에 답장을 고름: "답장 => 결과 메시지 || 다음 결과 메시지"
+    { lesson: 2, id: 'L2-01', type: '스토리', year: 1919, title: '지난 이야기', art: '📖',
+      text: '1910년대, 일제는 칼 찬 헌병 경찰로 우리 민족을 억눌렀어요. (**무단 통치**)\n**토지 조사 사업**으로 농민은 경작권을 잃었고, **회사령** 때문에 회사를 세우기도 어려웠어요.\n{이름}도 힘든 시간을 견뎌 왔어요.\n이번 시간에는 1919년으로 가요. 그때 **단톡방**이 있었다면 어땠을까요?\n※ 1919년에는 휴대폰이 없었어요. "그때 단톡방이 있었다면?" 하고 상상해 본 장면이에요.' },
+
+    { lesson: 2, id: 'L2-02', type: '단톡방', year: 1919, title: '💬 우리 동네 소식방', art: '📱',
+      text: '[1919년 1월]\n이웃: 큰일 났어요! 고종 황제께서 갑자기 돌아가셨대요 😢\n이웃: 일본이 독살했다는 소문이 돌아요…\n친구: 사람들이 엄청 화가 났어. 장례식 날 전국에서 사람들이 서울로 모인대.\n[1919년 2월]\n[속보] 일본 도쿄의 조선 유학생들이 독립 선언서를 발표했습니다 (2·8 독립 선언)\n친구: 미국 대통령 윌슨이 "모든 민족은 스스로 자기 운명을 정해야 한다"고 했대! (민족 자결주의)\n{이름}: 그럼 우리도…?\n친구: 쉿! 뭔가 큰일이 준비되고 있대.',
+      explain: '1919년 초, 고종의 갑작스러운 죽음, **민족 자결주의**, 도쿄 유학생들의 **2·8 독립 선언** 소식이 퍼지며 독립을 향한 마음이 커졌어요.' },
+
+    // ---- 인물별 단톡방: 3·1 운동 직전 ----
+    { lesson: 2, id: 'L2-03', type: '단톡방', char: 1, year: 1919, title: '💬 우리 마을 사랑방', art: '📱',
+      text: '[1919년 2월 말]\n이장: 서울에 다녀온 사람 말이, 곧 큰일이 있을 거라네.\n훈장: 학생들과 종교인들이 독립을 외치려고 몰래 준비한다더군.\n이웃: 그런데 지주가 또 소작료를 올리겠다고 했어요…\n훈장: 사람이 많이 모이는 장날이 좋겠지.',
+      options: '나도 함께하고 싶소. 무엇을 하면 되오? => 훈장: 장날을 기다리게. 태극기를 몰래 그려 두게나. || 이웃: 우리 마을 사람들도 모두 함께할 거예요!\n괜히 나섰다가 헌병에게 잡혀가면 어쩌오 => 이웃: 맞는 말이에요… 그래도 모두가 함께 나선다면 달라지지 않을까요?\n소작료 낼 걱정이 먼저요 => 이장: 땅 걱정, 먹고살 걱정… 결국 나라를 되찾아야 해결될 일 아니겠나.',
+      explain: '3·1 운동은 장날을 이용해 농촌까지 퍼져 나갔어요. 붙잡힌 사람 가운데 **농민이 가장 많았을** 만큼 많은 농민이 참여했어요.' },
+    { lesson: 2, id: 'L2-03', type: '단톡방', char: 2, year: 1919, title: '💬 공장 기숙사 친구들', art: '📱',
+      text: '[1919년 2월 말]\n이순례: 나 드디어 경성 공장에 왔어! 그런데 일이 너무 힘들어…\n친구: 감독 몰래 하는 말인데, 학생 언니들이 3월 1일에 탑골 공원에 모인대.\n친구: 거기서 독립을 외친대! 우리도 갈래?\n언니: 들키면 공장에서 쫓겨날 수도 있어. 조심해.',
+      options: '나도 가 볼래! => 친구: 좋아! 우리 같이 가자. 손 꼭 잡고! || 언니: …알았어. 나도 같이 갈게.\n무섭지만 멀리서 지켜볼래 => 친구: 그래도 괜찮아. 보는 것도 기억하는 거야.\n일당이 깎이면 안 되는데… => 언니: 나도 그래. 그래도 우리 같은 사람들이 사람답게 살려면 나라가 있어야 해.',
+      explain: '3·1 운동에는 학생·농민·노동자·상인·여성 등 **모든 계층**이 참여했어요. 3월에는 서울의 노동자들도 일을 멈추고 만세 운동에 함께했어요.' },
+    { lesson: 2, id: 'L2-03', type: '단톡방', char: 3, year: 1919, title: '💬 종로 상인 모임', art: '📱',
+      text: '[1919년 2월 말]\n상인: 도쿄 유학생들이 독립 선언을 했다는 소식 들었소?\n상인: 서울에서도 곧 민족 대표들이 독립을 선언한다던데.\n상인: 우리 상인들은 무엇을 할 수 있겠소?\n상인: 다 같이 가게 문을 닫는 건 어떻소? 장사를 멈춰서 뜻을 보여 주는 거요.',
+      options: '우리 가게도 문을 닫겠소 => 상인: 좋소! 장사보다 나라가 먼저요. || 상인: 종로 가게들이 모두 함께하기로 했소!\n손해가 너무 커서 걱정이오 => 상인: 그 마음 알지요. 하지만 지금 하지 않으면 영영 우리 장사를 못 할지도 모르오.\n몰래 독립 선언서를 손님들에게 나눠 주겠소 => 상인: 위험한 일이오. 경찰에게 들키면 감옥이오. 꼭 조심하시오.',
+      explain: '3월 초, 서울의 상인들은 일제히 가게 문을 닫는 **철시**로 만세 운동에 함께했어요. 경찰이 강제로 문을 열게 해도 쉽게 따르지 않았어요.' },
+    { lesson: 2, id: 'L2-03', type: '단톡방', char: 4, year: 1919, title: '💬 학교 친구들', art: '📱',
+      text: '[1919년 2월 말]\n친구: 옥분아, 들었어? 3월 1일에 평양에서도 만세를 부른대!\n친구: 서울이랑 같은 날, 같은 시간에!\n정옥분: 정말? 우리도 할 수 있는 게 있을까?\n친구: 태극기가 필요하대. 그런데 들키면 퇴학이래…',
+      options: '태극기를 같이 만들자! => 친구: 좋아! 오늘 밤 몰래 그리자. || 친구: 우리 엄마 치마 천으로 만들면 되겠다!\n부모님께 먼저 여쭤 볼래 => 친구: 우리 엄마도 걱정하셔… 그래도 나는 갈 거야.\n퇴학당할까 봐 무서워 => 친구: 나도 무서워. 그래도 혼자가 아니잖아. 같이 있자.',
+      explain: '3월 1일에는 서울뿐 아니라 **평양, 의주, 원산** 등 여러 도시에서 동시에 만세 시위가 일어났어요. 학생들이 큰 역할을 했어요.' },
+    { lesson: 2, id: 'L2-03', type: '단톡방', char: 5, year: 1919, title: '💬 선생님 모임', art: '📱',
+      text: '[1919년 3월 초]\n동료: 서울에서 3월 1일에 독립 선언서를 읽고 만세를 불렀다는 소식, 들으셨소?\n동료: 대구에서도 학생들이 3월 8일 장날에 서문 시장에서 만세를 부르려 한다오.\n최영길: 우리 학교 학생들도요?\n동료: 칼 찬 교사 노릇은 이제 지긋지긋하오. 우리는 어떻게 하겠소?',
+      options: '학생들 곁을 지키겠소 => 동료: 좋소. 아이들이 다치지 않게 함께 있어 줍시다. || 동료: 우리도 태극기를 품고 가겠소.\n선언서를 몰래 나르는 일을 돕겠소 => 동료: 고맙소. 들키면 감옥이오. 부디 조심하시오.\n학교가 문을 닫을까 걱정이오 => 동료: 그 걱정도 맞소. 하지만 아이들은 벌써 마음을 정한 것 같소.',
+      explain: '대구에서는 **3월 8일** 학생과 시민들이 서문 시장에서 만세를 불렀어요. 학교의 교사와 학생이 함께 앞장선 곳이 많았어요.' },
+    { lesson: 2, id: 'L2-03', type: '단톡방', char: 6, year: 1919, title: '💬 글쓰기 동아리', art: '📱',
+      text: '[1919년 2월 말]\n친구: 은순아, 비밀 하나 알려 줄까? 독립 선언서를 몰래 인쇄하고 있대.\n친구: 3월 1일에는 몰래 만든 신문도 나온대. 이름이 "조선 독립 신문"이래!\n강은순: 진짜 우리 이야기를 쓰는 신문이구나…\n친구: 나눠 줄 사람이 필요하대. 들키면 바로 잡혀가지만.',
+      options: '내가 신문을 나눠 줄게! => 친구: 우리가 진짜 기자가 되는 거야! || 친구: 옷 속에 숨기면 들키지 않을 거야. 조심해!\n만세 현장을 글로 기록해 둘래 => 친구: 좋은 생각이야. 누군가는 오늘을 기억해야 하니까.\n무서워서 집에 있을래 => 친구: 괜찮아. 대신 들은 이야기를 꼭 기억해 줘.',
+      explain: '3월 1일, 몰래 만든 지하 신문 **조선 독립 신문**이 사람들에게 뿌려져 만세 운동 소식을 전했어요.' },
+
+    { lesson: 2, id: 'L2-04', type: '대기', year: 1919, title: '1919년 3월 1일 정오…', art: '🕛', gate: 1,
+      text: '모두 같은 날, 같은 시간을 기다리고 있어요.\n선생님의 신호가 오면 함께 1919년 3월 1일로 갑니다!',
+      options: '1919년 3월 1일\n“대한 독립 만세!”' },
+
+    { lesson: 2, id: 'L2-05', type: '단톡방', year: 1919, title: '🚨 속보 · 1919년 3월 1일', art: '📱',
+      text: '[1919년 3월 1일 오후 2시]\n[속보] 서울 탑골 공원에서 학생과 시민들이 독립 선언서를 읽고 "대한 독립 만세!"를 외치고 있습니다\n친구: 지금 종로 거리가 태극기로 가득해!!\n[속보] 민족 대표 33인, 태화관에서 독립을 선언했습니다\n[속보] 평양·의주·원산 등에서도 같은 시각 만세 시위\n{이름}: 대한 독립 만세!!!\n친구: 대한 독립 만세!!!\n일본 헌병과 경찰이 몰려와 사람들을 잡아가기 시작했어요.' },
+
+    // ---- 인물별 장면: 그날의 나 ----
+    { lesson: 2, id: 'L2-06', type: '스토리', char: 1, year: 1919, title: '장날의 만세', art: '🧺🇰🇷',
+      text: '4월의 장날, 장터에 마을 사람 수백 명이 모였어요.\n김만석은 몰래 그려 둔 태극기를 꺼냈어요.\n김만석: 대한 독립 만세!\n헌병들이 총을 쏘며 달려왔어요. 이웃 몇 명이 다치고 끌려갔어요.\n김만석: 그래도 우리가 살아 있다는 걸 보여 줬소.' },
+    { lesson: 2, id: 'L2-06', type: '스토리', char: 2, year: 1919, title: '처음 외친 만세', art: '🧵🇰🇷',
+      text: '이순례는 친구들과 종로 거리로 나갔어요.\n골목마다 "만세!" 소리가 울려 퍼졌어요.\n이순례: (작게) 대한… 독립… 만세! (크게) 대한 독립 만세!\n공장으로 돌아오자 감독이 화를 냈어요. 하지만 순례는 그날을 잊을 수 없었어요.' },
+    { lesson: 2, id: 'L2-06', type: '스토리', char: 3, year: 1919, title: '문 닫은 종로', art: '🏪🔒',
+      text: '종로의 가게들이 한꺼번에 문을 닫았어요.\n경찰: 당장 가게 문을 열어라!\n박덕수: 장사는 못 해도 마음은 하나요.\n상인들은 끝까지 버텼어요. 거리에는 만세 소리만 가득했어요.' },
+    { lesson: 2, id: 'L2-06', type: '스토리', char: 4, year: 1919, title: '품속의 태극기', art: '🎒🇰🇷',
+      text: '정옥분은 밤새 그린 태극기를 품고 거리로 나섰어요.\n친구들과 손을 잡고 "대한 독립 만세!"를 외쳤어요.\n일본 경찰이 달려와 친구 한 명을 끌고 갔어요.\n정옥분: 우리는 아무 잘못도 하지 않았는데…' },
+    { lesson: 2, id: 'L2-06', type: '스토리', char: 5, year: 1919, title: '서문 시장의 3월 8일', art: '📚🇰🇷',
+      text: '대구 서문 시장에 학생과 시민들이 모였어요.\n최영길은 학생들 곁을 지켰어요.\n헌병들이 몰려와 많은 사람을 잡아갔어요. 그중에는 최영길의 제자도 있었어요.\n최영길: 아이들이 이렇게 용감한데, 나는 무엇을 가르쳐야 할까…' },
+    { lesson: 2, id: 'L2-06', type: '스토리', char: 6, year: 1919, title: '골목의 신문', art: '📰🤫',
+      text: '강은순은 조선 독립 신문을 옷 속에 숨겨 골목골목 나눠 주었어요.\n사람들은 신문을 돌려 읽으며 눈물을 흘렸어요.\n강은순: 이게 바로 진짜 신문이야.\n언젠가 마음껏 진실을 쓰는 기자가 되겠다고 다짐했어요.' },
+
+    { lesson: 2, id: 'L2-07', type: '스토리', year: 1919, title: '전국으로, 세계로', art: '🗺️🔥',
+      text: '만세 소리는 두 달 넘게 전국으로 퍼졌어요. 도시에서 농촌으로, 장날을 이용해서요.\n만주·연해주·미국에 사는 동포들도 만세를 불렀어요.\n일제는 총칼로 막았어요. 경기도 화성 **제암리**에서는 주민들을 교회에 가두고 총을 쏘고 불을 질렀어요.\n기록에 따르면 **200만 명 넘게** 참여했고, **7,500여 명**이 목숨을 잃었어요.\n이것이 **3·1 운동**이에요.' },
+
+    { lesson: 2, id: 'L2-08', type: '퀴즈', year: 1919, title: '확인 퀴즈 ①', art: '❓',
+      text: '1919년 3월 1일, 학생과 시민들이 독립 선언서를 읽고 만세를 부른 서울의 장소는?',
+      options: '탑골 공원\n경복궁\n남산', answer: '1',
+      hint: '속보에 나온 "공원" 이름을 떠올려 보세요!',
+      explain: '서울 **탑골 공원**에서 독립 선언서를 읽고 만세 시위를 시작했어요.' },
+
+    { lesson: 2, id: 'L2-09', type: '스토리', year: 1919, title: '대한민국 임시 정부', art: '🏛️✨',
+      text: '3·1 운동으로 하나로 모인 힘을 이끌 정부가 필요했어요.\n1919년 4월, 중국 **상하이**에 **대한민국 임시 정부**가 세워졌어요.\n나라의 주인은 왕이 아니라 **국민**이라고 정했어요. (민주 공화제)\n오늘날 우리 헌법도 "3·1 운동으로 세워진 대한민국 임시 정부를 잇는다"고 밝히고 있어요.' },
+
+    { lesson: 2, id: 'L2-10', type: '퀴즈', year: 1919, title: '확인 퀴즈 ②', art: '❓',
+      text: '1919년 중국 상하이에 세워진, 국민이 나라의 주인인 정부는?',
+      options: '대한민국 임시 정부\n조선 총독부\n대한 제국', answer: '1',
+      hint: '이름에 오늘 우리나라 이름이 들어 있어요!',
+      explain: '**대한민국 임시 정부**는 3·1 운동의 정신을 이어 독립운동을 이끌었어요.' },
+
+    { lesson: 2, id: 'L2-11', type: '글쓰기', year: 1919, title: '내 인물의 메시지', art: '✍️',
+      text: '1919년 3월, {이름}이라면 단톡방에 어떤 메시지를 보냈을까요?\n모둠원과 의논해서 한두 문장으로 적어 보세요.\n선생님이 확인한 메시지는 "우리 반 단톡방"에 올라가요.',
+      options: '오늘 거리에서 본 것은\n무섭지만 나는\n우리 마을에서도\n대한 독립 만세! 왜냐하면' },
+
+    { lesson: 2, id: 'L2-12', type: '모아보기', year: 1919, title: '💬 우리 반 단톡방', art: '📱', gate: 2,
+      text: '다른 모둠 인물들은 어떤 메시지를 보냈을까요?\n선생님이 확인한 메시지가 하나씩 올라와요.' },
+
+    { lesson: 2, id: 'L2-13', type: '스토리', year: 1920, title: '"문화 통치"를 하겠다?', art: '🎭',
+      text: '3·1 운동에 놀란 일제는 통치 방식을 바꾸겠다고 했어요. 이것을 **문화 통치**라고 해요.\n헌병 경찰 대신 **보통 경찰**을 두고, **우리말 신문**도 허락했어요.\n선생님들도 더 이상 칼을 차지 않았어요.\n그런데… 정말 달라졌을까요?\n{이름}: 뭔가 이상한데…' },
+
+    // ---- 인물별 장면: 1920년대의 나 ----
+    { lesson: 2, id: 'L2-14', type: '스토리', char: 1, year: 1922, title: '쌀은 늘었는데, 밥은 줄었다', art: '🍚📉',
+      text: '1920년부터 총독부는 **산미 증식 계획**으로 쌀 생산을 늘렸어요.\n그런데 늘어난 쌀보다 더 많은 쌀이 일본으로 실려 갔어요.\n저수지를 만드는 비용(수리 조합비)과 비료값까지 농민이 떠안았어요.\n김만석: 농사는 더 지었는데, 우리 식구는 잡곡으로 버티는구먼….\n곳곳에서 소작료를 낮춰 달라는 **소작 쟁의**가 일어났어요.' },
+    { lesson: 2, id: 'L2-14', type: '스토리', char: 2, year: 1922, title: '방직 공장의 하루', art: '🧵🏭',
+      text: '이순례는 경성의 방직 공장에서 하루 12시간 넘게 일해요.\n일본인 노동자보다 훨씬 적은 돈을 받아요.\n감독: 꾸물대지 마! 벌금이다!\n이순례: 우리도 사람이에요….\n1920년대에는 노동 조건을 바꿔 달라는 **노동 쟁의**가 늘어났어요.' },
+    { lesson: 2, id: 'L2-14', type: '스토리', char: 3, year: 1922, title: '드디어 내 공장!', art: '👟🏭',
+      text: '1920년, 회사령이 없어지자 박덕수는 작은 고무신 공장을 세웠어요.\n하지만 큰 일본 회사들이 값싼 물건을 쏟아냈어요.\n그때 **물산 장려 운동**이 시작됐어요. "조선 사람, 조선 것!" 우리가 만든 물건을 쓰자는 운동이에요.\n박덕수: 우리 손으로 만든 고무신이오! 많이 사 주시오!' },
+    { lesson: 2, id: 'L2-14', type: '스토리', char: 4, year: 1922, title: '구멍 난 신문', art: '📰⬜',
+      text: '정옥분은 새로 나온 우리말 신문을 읽었어요.\n그런데 기사 곳곳이 하얗게 비어 있어요.\n정옥분: 왜 여기만 비어 있지?\n총독부가 미리 검사(**검열**)해서 마음에 들지 않는 기사를 지운 거예요.' },
+    { lesson: 2, id: 'L2-14', type: '스토리', char: 5, year: 1922, title: '칼은 벗었지만', art: '📚🤔',
+      text: '1920년대, 최영길은 더 이상 칼을 차지 않아요. 보통학교도 6년으로 늘었어요.\n하지만 수업은 여전히 일본어 중심이에요.\n학교 수가 모자라 많은 아이들이 학교에 다니지 못했어요.\n최영길: 겉모습만 바뀐 건 아닐까?' },
+    { lesson: 2, id: 'L2-14', type: '스토리', char: 6, year: 1922, title: '드디어 기자가 되다', art: '🖋️📰',
+      text: '1920년, 우리말 신문인 **동아일보**와 **조선일보**가 만들어졌어요.\n강은순은 꿈에 그리던 기자가 되었어요!\n그런데 기사를 쓰면 총독부가 먼저 검사했어요.\n편집장: 이 기사는 삭제됐네. 이러다 신문을 아예 못 낼 수도 있어. (정간)\n강은순: 신문은 생겼는데, 진실은 마음대로 못 쓰는구나….' },
+
+    { lesson: 2, id: 'L2-15', type: '분류', year: 1922, title: '진짜 바뀐 걸까?', art: '🔍',
+      text: '문화 통치에서 일제가 바꾼 것들이에요.\n카드를 하나씩 보고, **실제로 바뀐 것**인지 **겉으로만 바뀐 것**인지 모둠원과 의논해서 골라 보세요.',
+      options: '헌병 경찰을 보통 경찰로 바꿈 => 겉으로만 바뀐 것 => 경찰서와 경찰 수는 오히려 3배 넘게 늘어 감시가 더 촘촘해졌어요.\n관리와 교사가 제복과 칼을 벗음 => 실제로 바뀐 것 => 실제로 없어졌어요. 하지만 감시와 차별은 계속되었어요.\n우리말 신문 발행을 허락함 => 겉으로만 바뀐 것 => 기사를 미리 검열해 지우고, 신문을 정간시켰어요.\n회사령을 없앰 (허가제 → 신고제) => 실제로 바뀐 것 => 회사를 세우기 쉬워졌어요. 하지만 일본 큰 회사들이 더 많이 들어왔어요.\n모임과 단체를 일부 허락함 => 겉으로만 바뀐 것 => 1925년 치안 유지법을 만들어 독립운동가를 잡아들였어요.\n보통학교를 6년으로 늘림 => 실제로 바뀐 것 => 다만 학교 수가 적어 다니지 못하는 아이들이 많았어요.\n한국인도 지방 회의에 참여하게 함 => 겉으로만 바뀐 것 => 결정할 권한이 없는 회의였고, 주로 친일 인사가 참여했어요.\n군인이 아닌 사람도 총독이 될 수 있게 함 => 겉으로만 바뀐 것 => 실제로는 광복 때까지 군인 출신이 아닌 총독은 한 명도 없었어요.',
+      explain: '문화 통치는 겉으로는 부드러워 보였지만, 실제로는 감시와 통제를 더 교묘하게 하고 우리 민족을 갈라놓으려는(**민족 분열 통치**) 것이었어요.' },
+
+    { lesson: 2, id: 'L2-16', type: '퀴즈', year: 1922, title: '정리 퀴즈 1', art: '⭕❌',
+      text: '문화 통치 시기에 경찰 수는 오히려 늘어났다.',
+      options: 'O\nX', answer: '1',
+      hint: '분류 카드 첫 번째를 떠올려 보세요.',
+      explain: '맞아요. 보통 경찰로 바꾸면서 경찰서와 경찰 수는 **3배 넘게** 늘었어요.' },
+    { lesson: 2, id: 'L2-17', type: '퀴즈', year: 1922, title: '정리 퀴즈 2', art: '⭕❌',
+      text: '우리말 신문이 허락된 뒤에는 기사를 마음대로 쓸 수 있었다.',
+      options: 'O\nX', answer: '2',
+      hint: '정옥분이 본 신문은 어땠나요?',
+      explain: '총독부가 **검열**해서 기사를 지우고, 신문을 정간시키기도 했어요.' },
+    { lesson: 2, id: 'L2-18', type: '퀴즈', year: 1922, title: '정리 퀴즈 3', art: '❓',
+      text: '3·1 운동 이후, 겉으로만 부드럽게 바꾼 일제의 통치 방식은?',
+      options: '문화 통치\n무단 통치\n민족 말살 통치', answer: '1',
+      hint: '오늘 카드 분류의 주제였어요!',
+      explain: '1920년대의 통치 방식은 **문화 통치**예요. 겉모습만 부드러웠지요.' },
+
+    { lesson: 2, id: 'L2-19', type: '투표', year: 1922, title: '오늘 수업, 어땠나요?', art: '🗳️',
+      text: '모둠원 모두 한 사람씩 차례로 눌러 주세요!',
+      options: '😆 정말 재밌었어요\n🙂 재밌었어요\n😐 그냥 그랬어요\n😴 지루했어요' },
+
+    { lesson: 2, id: 'L2-20', type: '스토리', year: 1923, title: '다음 이야기 예고', art: '🕵️',
+      text: '겉으로는 부드러워졌지만, 감시는 더 촘촘해졌어요.\n그래도 사람들은 포기하지 않았어요. 몰래 모이고, 힘을 합치고, 목숨을 걸었어요.\n의열단, 신간회, 한인 애국단, 한국광복군…\n다음 시간, 우리 모둠은 **비밀 요원**이 되어 작전을 펼칩니다!\n**3차시 「비밀결사 작전」에 계속…**' },
+
+    // =============================== 3차시 (12/20까지 채울 예정) ===============================
     { lesson: 3, id: 'L3-01', type: '대기', year: 1930, title: '3차시 준비 중', art: '🛠️', gate: 1,
       text: '3차시 「비밀결사 작전」은 준비 중이에요.\n선생님의 안내를 기다려 주세요.' }
   ]
@@ -769,7 +924,36 @@ var SheetStore = (function () {
 
   function toMs(v) { return v instanceof Date ? v.getTime() : Number(v) || 0; }
 
+  // 콘텐츠 탭에서 n차시 줄만 기본 내용(SEED)으로 바꿈. 다른 차시 줄(선생님이 고친 내용)은 그대로 둠.
+  function replaceLesson(n) {
+    var heads = Core.HEADERS.scenes;
+    var sh = sheet('scenes');
+    var last = sh.getLastRow();
+    var width = Math.max(heads.length, sh.getLastColumn());
+    var head = sh.getRange(1, 1, 1, width).getValues()[0].map(function (h) { return String(h).trim(); });
+    var lessonCol = head.indexOf('차시');
+    if (lessonCol < 0) throw new Error('콘텐츠 탭에 "차시" 머리글이 없어요.');
+    var rows = last >= 2 ? sh.getRange(2, 1, last - 1, width).getValues() : [];
+    var keep = rows.filter(function (r) { return Number(r[lessonCol]) !== n && r.some(function (v) { return String(v).trim() !== ''; }); });
+    var col = heads.map(function (p) { return head.indexOf(p[1]); });
+    var add = SEED.scenes.filter(function (r) { return Number(r.lesson) === n; }).map(function (r) {
+      var row = [];
+      for (var i = 0; i < width; i++) row.push('');
+      heads.forEach(function (p, i) { if (col[i] >= 0) { var v = r[p[0]]; row[col[i]] = v === undefined || v === null ? '' : String(v); } });
+      return row;
+    });
+    if (!add.length) throw new Error(n + '차시 기본 내용이 없어요.');
+    var all = keep.map(function (r) { return r.map(function (v) { return v === null || v === undefined ? '' : String(v); }); }).concat(add);
+    if (last >= 2) sh.getRange(2, 1, last - 1, width).clearContent();
+    var range = sh.getRange(2, 1, all.length, width);
+    range.setNumberFormat('@');
+    range.setValues(all);
+    range.setWrap(true).setVerticalAlignment('top');
+    return { lesson: n, added: add.length, kept: keep.length };
+  }
+
   return {
+    replaceLesson: replaceLesson,
     // ---------- 설정 ----------
     getSettings: function () {
       var c = getJson('settings');
@@ -965,6 +1149,9 @@ function onOpen() {
     .addItem('① 처음 설정 (탭 만들기)', 'setup')
     .addItem('콘텐츠 고친 뒤 반영하기', 'refreshContent')
     .addSeparator()
+    .addItem('2차시 기본 내용 넣기', 'importLesson2')
+    .addItem('3차시 기본 내용 넣기', 'importLesson3')
+    .addSeparator()
     .addItem('기본 콘텐츠로 되돌리기 (주의)', 'resetContentToSeed')
     .addToUi();
 }
@@ -1031,6 +1218,22 @@ function resetContentToSeed() {
     if (sh) writeSeed_(sh, key);
   });
   refreshContent();
+}
+
+/** n차시 줄만 기본 내용으로 넣기 (1차시 등 다른 차시에서 고친 내용은 그대로) */
+function importLesson2() { return importLesson_(2); }
+function importLesson3() { return importLesson_(3); }
+function importLesson_(n) {
+  var ui = null;
+  try { ui = SpreadsheetApp.getUi(); } catch (e) {}
+  if (ui) {
+    var r = ui.alert(n + '차시 줄을 기본 내용으로 바꿉니다. ' + n + '차시에서 직접 고친 내용은 사라지고, 다른 차시는 그대로예요. 계속할까요?', ui.ButtonSet.YES_NO);
+    if (r !== ui.Button.YES) return;
+  }
+  var res = SheetStore.replaceLesson(n);
+  refreshContent();
+  if (ui) ui.alert(n + '차시 장면 ' + res.added + '줄을 넣었어요.');
+  return res;
 }
 
 function ensureSheet_(ss, name, headers) {

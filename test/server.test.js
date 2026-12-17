@@ -148,3 +148,83 @@ test('콘텐츠 새로고침은 버전을 올린다', () => {
   assert.strictEqual(after.content.scenes[0].title, '바뀐 제목');
   assert.strictEqual(after.settings.contentVersion, 2);
 });
+
+test('2차시 콘텐츠 형식: 단톡방·분류·모아보기', () => {
+  const env = makeEnv();
+  env.ctx.setup();
+  const { content } = ok(env.call({ action: 'bootstrap' }));
+  const Core = env.ctx.Core;
+  const types = ['인물소개', '스토리', '선택', '퀴즈', '투표', '글쓰기', '대기', '단톡방', '분류', '모아보기'];
+  for (let c = 1; c <= 6; c++) {
+    const seq = Core.buildSequence(content.scenes, 2, c);
+    assert.strictEqual(seq.length, 20, '인물 ' + c + ' 장면 수');
+    assert.strictEqual(new Set(seq.map(x => x.id)).size, seq.length);
+    seq.forEach(x => assert.ok(types.includes(x.type), x.id + ' 종류 ' + x.type));
+    const mine = seq.find(x => x.id === 'L2-03');
+    assert.strictEqual(mine.char, c, '인물별 단톡방');
+    seq.filter(x => x.type === '단톡방').forEach(x => x.options.forEach(o => assert.ok(o.includes('=>'), x.id + ' 답장 형식')));
+    seq.filter(x => x.type === '퀴즈').forEach(x => {
+      const n = Number(x.answer);
+      assert.ok(n >= 1 && n <= x.options.length, x.id + ' 정답 번호');
+    });
+    const sort = seq.find(x => x.type === '분류');
+    const cats = new Set(sort.options.map(o => o.split('=>')[1].trim()));
+    assert.strictEqual(cats.size, 2, '분류 묶음은 2개');
+    sort.options.forEach(o => assert.strictEqual(o.split('=>').length, 3, '카드 => 분류 => 설명'));
+    const gates = seq.filter(x => x.type === '대기' || (x.type === '모아보기' && x.gate)).map(x => x.gate);
+    assert.strictEqual(JSON.stringify(gates), '[1,2]', '단계 번호');
+  }
+});
+
+test('차시 기본 내용 넣기: 그 차시 줄만 바뀌고 다른 차시에서 고친 내용은 그대로', () => {
+  const env = makeEnv();
+  env.ctx.setup();
+  const sh = env.ss.getSheetByName('콘텐츠');
+  // 예전 시트처럼: 2차시는 "준비 중" 한 줄뿐, 1차시 제목 하나는 선생님이 고침
+  const lessonOf = r => String(r[0]);
+  const l1 = sh.data.findIndex((r, i) => i > 0 && lessonOf(r) === '1');
+  sh.data[l1][5] = '선생님이 고친 제목';
+  const keepRows = sh.data.filter((r, i) => i === 0 || lessonOf(r) !== '2');
+  const firstL2 = sh.data.find((r, i) => i > 0 && lessonOf(r) === '2').slice();
+  firstL2[1] = 'L2-01'; firstL2[2] = '대기'; firstL2[5] = '2차시 준비 중';
+  sh.data = keepRows.concat([firstL2]);
+  const n1 = keepRows.filter((r, i) => i > 0 && lessonOf(r) === '1').length;
+  const n3 = keepRows.filter((r, i) => i > 0 && lessonOf(r) === '3').length;
+  ok(env.call({ action: 'bootstrap' }));
+  assert.strictEqual(env.call({ action: 'tImportLesson', pin: '0000', lesson: 2 }).ok, false, 'PIN 필요');
+  const r = ok(env.call({ action: 'tImportLesson', pin: '1234', lesson: 2 }));
+  assert.strictEqual(r.added, env.ctx.SEED.scenes.filter(s => s.lesson === 2).length);
+  assert.strictEqual(r.contentVersion, 2);
+  const after = ok(env.call({ action: 'bootstrap' }));
+  const sc = after.content.scenes;
+  assert.strictEqual(sc.filter(s => s.lesson === 1).length, n1);
+  assert.strictEqual(sc.filter(s => s.lesson === 3).length, n3);
+  assert.ok(sc.some(s => s.title === '선생님이 고친 제목'), '1차시 고친 내용 유지');
+  assert.ok(!sc.some(s => s.title === '2차시 준비 중'), '옛 2차시 줄은 없어짐');
+  assert.strictEqual(env.ctx.Core.buildSequence(sc, 2, 3).length, 20);
+  const l215 = sc.find(s => s.id === 'L2-15');
+  assert.strictEqual(l215.options.length, 8, '여러 줄 선택지 유지');
+  // 두 번 넣어도 줄이 늘어나지 않음
+  ok(env.call({ action: 'tImportLesson', pin: '1234', lesson: 2 }));
+  assert.strictEqual(sh.getLastRow() - 1, n1 + n3 + r.added);
+});
+
+test('리포트: 카드 분류 기록을 카드별·모둠별로 센다', () => {
+  const env = makeEnv();
+  env.ctx.setup();
+  ok(env.call({ action: 'join', cls: 'A', group: 1, members: ['가'], count: 1 }));
+  ok(env.call({ action: 'join', cls: 'A', group: 2, members: ['나'], count: 1 }));
+  const card = '우리말 신문 발행을 허락함';
+  ok(env.call({ action: 'progress', cls: 'A', group: 1, lesson: 2, idx: 15, total: 20, sceneId: 'L2-16', title: 't', year: 1922, stampsAdd: 1, seq: 1,
+    logs: [{ sceneId: 'L2-15', type: 'sort', value: card, correct: true, tries: 0 }, { sceneId: 'L2-15', type: 'sort', value: '회사령을 없앰', correct: true, tries: 0 }] }));
+  ok(env.call({ action: 'progress', cls: 'A', group: 2, lesson: 2, idx: 15, total: 20, sceneId: 'L2-16', title: 't', year: 1922, stampsAdd: 0, seq: 1,
+    logs: [{ sceneId: 'L2-15', type: 'sort', value: card, correct: false, tries: 1 }] }));
+  const rep = ok(env.call({ action: 'tReport', pin: '1234', cls: 'A' }));
+  const c = rep.sorts.find(x => x.card === card);
+  assert.strictEqual(c.n, 2);
+  assert.strictEqual(c.rate, 50);
+  assert.strictEqual(rep.sorts[0].card, card, '많이 헷갈린 카드가 먼저');
+  const g1 = rep.groups.find(g => g.group === 1);
+  assert.strictEqual(g1.sort, 2);
+  assert.strictEqual(g1.sortFirst, 2);
+});

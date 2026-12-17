@@ -353,6 +353,22 @@ var Core = (function () {
       return { content: normalizeContent(S.getContent()), contentVersion: s.contentVersion + 1 };
     },
 
+    // n차시 줄만 기본 내용으로 넣기 (다른 차시에서 고친 내용은 그대로)
+    tImportLesson: function (req, S, s) {
+      var n = num(req.lesson, 0);
+      if (n < 1 || n > 3) throw new Error('차시를 골라 주세요.');
+      if (!S.replaceLesson) throw new Error('로컬 체험 모드에서는 필요 없어요. (항상 기본 내용을 써요)');
+      var res;
+      S.withLock(function () {
+        res = S.replaceLesson(n);
+        S.reloadContent();
+        S.setSettings({ contentVersion: s.contentVersion + 1 });
+      });
+      res.content = normalizeContent(S.getContent());
+      res.contentVersion = s.contentVersion + 1;
+      return res;
+    },
+
     tReport: function (req, S, s) {
       return report(S, str(req.cls));
     }
@@ -405,9 +421,10 @@ var Core = (function () {
     var votes = {};
     var groups = {};
     var quiz = {};
+    var sorts = {};
     logs.forEach(function (l) {
       var gk = l.cls + '-' + l.group;
-      groups[gk] = groups[gk] || { cls: l.cls, group: Number(l.group), char: Number(l.char), choice: 0, quiz: 0, firstTry: 0, vote: 0, write: 0 };
+      groups[gk] = groups[gk] || { cls: l.cls, group: Number(l.group), char: Number(l.char), choice: 0, quiz: 0, firstTry: 0, vote: 0, write: 0, sort: 0, sortFirst: 0 };
       var G = groups[gk];
       if (l.type === 'vote') {
         votes[l.lesson] = votes[l.lesson] || {};
@@ -423,6 +440,13 @@ var Core = (function () {
         if (l.correct === 'Y') quiz[l.sceneId].first++;
       } else if (l.type === 'write') {
         G.write++;
+      } else if (l.type === 'sort') {
+        G.sort++;
+        if (l.correct === 'Y') G.sortFirst++;
+        var sk = l.sceneId + '|' + l.value;
+        sorts[sk] = sorts[sk] || { sceneId: l.sceneId, card: l.value, n: 0, first: 0 };
+        sorts[sk].n++;
+        if (l.correct === 'Y') sorts[sk].first++;
       }
     });
     var sceneTitle = {};
@@ -441,6 +465,11 @@ var Core = (function () {
       votes: votes,
       groups: Object.keys(groups).map(function (k) { return groups[k]; }).sort(function (a, b) { return a.cls === b.cls ? a.group - b.group : (a.cls < b.cls ? -1 : 1); }),
       quiz: quizList,
+      sorts: Object.keys(sorts).map(function (k) {
+        var x = sorts[k];
+        var t = sceneTitle[x.sceneId] || {};
+        return { sceneId: x.sceneId, lesson: t.lesson, title: t.title || x.sceneId, card: x.card, n: x.n, rate: Math.round(x.first / x.n * 1000) / 10 };
+      }).sort(function (a, b) { return a.rate - b.rate; }),
       totalLogs: logs.length,
       approvedSubs: subs.filter(function (x) { return x.status === '승인'; }).map(function (x) { return x.text; })
     };

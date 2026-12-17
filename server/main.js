@@ -23,6 +23,9 @@ function onOpen() {
     .addItem('① 처음 설정 (탭 만들기)', 'setup')
     .addItem('콘텐츠 고친 뒤 반영하기', 'refreshContent')
     .addSeparator()
+    .addItem('2차시 기본 내용 넣기', 'importLesson2')
+    .addItem('3차시 기본 내용 넣기', 'importLesson3')
+    .addSeparator()
     .addItem('기본 콘텐츠로 되돌리기 (주의)', 'resetContentToSeed')
     .addToUi();
 }
@@ -89,6 +92,22 @@ function resetContentToSeed() {
     if (sh) writeSeed_(sh, key);
   });
   refreshContent();
+}
+
+/** n차시 줄만 기본 내용으로 넣기 (1차시 등 다른 차시에서 고친 내용은 그대로) */
+function importLesson2() { return importLesson_(2); }
+function importLesson3() { return importLesson_(3); }
+function importLesson_(n) {
+  var ui = null;
+  try { ui = SpreadsheetApp.getUi(); } catch (e) {}
+  if (ui) {
+    var r = ui.alert(n + '차시 줄을 기본 내용으로 바꿉니다. ' + n + '차시에서 직접 고친 내용은 사라지고, 다른 차시는 그대로예요. 계속할까요?', ui.ButtonSet.YES_NO);
+    if (r !== ui.Button.YES) return;
+  }
+  var res = SheetStore.replaceLesson(n);
+  refreshContent();
+  if (ui) ui.alert(n + '차시 장면 ' + res.added + '줄을 넣었어요.');
+  return res;
 }
 
 function ensureSheet_(ss, name, headers) {

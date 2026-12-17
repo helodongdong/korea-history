@@ -102,10 +102,15 @@ var U = (function () {
 
   // 전체 화면 이벤트 (교사가 보낸 "1919년 3월 1일" 같은 장면)
   var shownEventId = null;
+  var eventTimer = null;
   function showEvent(settings) {
     var el = $('#event-overlay');
     var ev = settings.event || {};
-    if (settings.eventOn && ev.title) {
+    // auto(초)가 있으면 그 시간이 지나면 저절로 사라짐 (단계 열기와 함께 띄우는 장면)
+    var left = ev.auto ? Number(ev.id) + Number(ev.auto) * 1000 - serverNow() : 1;
+    clearTimeout(eventTimer);
+    if (settings.eventOn && ev.title && left > 0) {
+      if (ev.auto) eventTimer = setTimeout(function () { showEvent(settings); }, Math.min(left, 60000) + 50);
       if (shownEventId !== ev.id || el.hidden) {
         shownEventId = ev.id;
         el.innerHTML = '<div class="event-inner"><div class="event-bell">🔔</div>' +

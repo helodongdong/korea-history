@@ -12,7 +12,7 @@ var GroupView = (function () {
     { icon: '✏️', name: '기록', desc: '중요한 낱말을 공책에 적어요' },
     { icon: '🎤', name: '발표', desc: '모둠의 생각을 반 친구들에게 말해요' }
   ];
-  var TYPE_LABEL = { '인물소개': '인물 카드', '스토리': '이야기', '선택': '선택', '퀴즈': '퀴즈', '투표': '투표', '글쓰기': '글쓰기', '대기': '잠깐!' };
+  var TYPE_LABEL = { '인물소개': '인물 카드', '스토리': '이야기', '선택': '선택', '퀴즈': '퀴즈', '투표': '투표', '글쓰기': '글쓰기', '대기': '잠깐!', '단톡방': '단톡방', '분류': '카드 분류', '모아보기': '우리 반 단톡방' };
 
   var S = {
     content: null, settings: null, cls: '', group: 0, g: null,
@@ -122,7 +122,7 @@ var GroupView = (function () {
       '<span class="kind">' + esc(TYPE_LABEL[sc.type] || sc.type) + '</span></div>' +
       (sc.art ? '<div class="art">' + esc(sc.art) + '</div>' : '') +
       '<h2>' + esc(U.fillName(sc.title, S.char.name)) + '</h2>' +
-      '<div class="text">' + U.richText(sc.text, { name: S.char.name, dialogue: sc.type !== '퀴즈' }) + '</div>' +
+      (sc.type === '단톡방' ? '' : '<div class="text">' + U.richText(sc.text, { name: S.char.name, dialogue: sc.type !== '퀴즈' }) + '</div>') +
       '<div id="body"></div><div class="actions" id="actions"></div></main>' + U.localBadge();
     S.root.innerHTML = html;
     var fn = RENDER[sc.type] || RENDER['스토리'];
@@ -282,8 +282,201 @@ var GroupView = (function () {
       };
     },
 
-    '대기': function (sc) { updateGate(); }
+    '대기': function (sc) { updateGate(); },
+
+    // ---------- 단톡방: 메시지가 한 줄씩 올라오고, 답장(선택)을 고를 수 있음 ----------
+    '단톡방': function (sc) {
+      var body = $('#body');
+      body.innerHTML = '<div class="chat" id="chat"><div class="chat-bar"><span>' + esc(U.fillName(sc.title, S.char.name).replace(/^💬\s*/, '')) +
+        '</span><small>' + (sc.year ? sc.year + '년' : '') + '</small></div><div class="chat-list" id="chat-list"></div>' +
+        '<div class="chat-typing" id="chat-typing" hidden><span class="dots"><i></i><i></i><i></i></span></div></div>' +
+        '<div id="chat-after"></div>';
+      var items = chatLines(sc.text);
+      var opts = sc.options.map(function (o) {
+        var p = o.split('=>');
+        return { label: p[0].trim(), replies: (p.slice(1).join('=>') || '').split('||').map(function (x) { return x.trim(); }).filter(Boolean) };
+      });
+      var a = $('#actions');
+      a.innerHTML = '<button class="btn ghost" id="chat-all">메시지 한 번에 보기 ⏩</button>';
+      $('#chat-all').onclick = function () { S.st.fast = true; if (S.st.fastHook) S.st.fastHook(); };
+      $('#chat').onclick = function () { S.st.fast = true; if (S.st.fastHook) S.st.fastHook(); };
+      playChat(items, function () {
+        if (opts.length) showReplies(); else finishChat();
+      });
+
+      function showReplies() {
+        a.innerHTML = '';
+        $('#chat-after').innerHTML = '<div class="reply-box"><div class="reply-title">✉️ {이름}의 답장을 골라요</div>'.replace('{이름}', esc(S.char.name)) +
+          opts.map(function (o, i) {
+            return '<button class="reply" data-i="' + i + '">' + U.inline(U.fillName(o.label, S.char.name)) + '</button>';
+          }).join('') + '</div>';
+        U.$all('.reply', $('#chat-after')).forEach(function (b) {
+          b.onclick = function () {
+            if (S.st.picked !== undefined) return;
+            var i = Number(b.dataset.i);
+            S.st.picked = i;
+            S.st.logs = [{ sceneId: sc.id, type: 'choice', value: String(i + 1) }];
+            $('#chat-after').innerHTML = '';
+            S.st.fast = false;
+            var mine = [{ kind: 'msg', who: S.char.name, text: U.fillName(opts[i].label, S.char.name), me: true }];
+            playChat(mine.concat(opts[i].replies.map(chatLine)), finishChat);
+          };
+        });
+        setTimeout(function () { var r = $('.reply-box'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 50);
+      }
+      function finishChat() {
+        $('#chat-after').innerHTML = sc.explain ? '<div class="history-note"><div class="hn-title">📌 역사 한 줄</div>' +
+          U.richText(sc.explain, { name: S.char.name, dialogue: false }) + '</div>' : '';
+        nextButton();
+      }
+    },
+
+    // ---------- 카드 분류: 카드를 한 장씩 두 묶음 중 하나로 ----------
+    '분류': function (sc) {
+      var cards = sc.options.map(function (o) {
+        var p = o.split('=>').map(function (x) { return x.trim(); });
+        return { text: p[0], cat: p[1] || '', why: p.slice(2).join(' => ') };
+      }).filter(function (c) { return c.text && c.cat; });
+      var cats = [];
+      cards.forEach(function (c) { if (cats.indexOf(c.cat) < 0) cats.push(c.cat); });
+      S.st.i = 0; S.st.firstOk = 0; S.st.logs = [];
+      var body = $('#body');
+      showCard();
+
+      function showCard() {
+        var c = cards[S.st.i];
+        S.st.tries = 0; S.st.cardDone = false;
+        body.innerHTML = '<div class="sort-count">카드 <b>' + (S.st.i + 1) + '</b> / ' + cards.length + '</div>' +
+          '<div class="sort-card" id="sort-card">' + U.inline(c.text) + '</div>' +
+          '<div class="sort-bins">' + cats.map(function (k, ki) {
+            return '<button class="sort-bin b' + ki + '" data-k="' + esc(k) + '">' + esc(k) + '</button>';
+          }).join('') + '</div><div id="sort-fb"></div>';
+        $('#actions').innerHTML = '';
+        U.$all('.sort-bin', body).forEach(function (b) {
+          b.onclick = function () {
+            if (S.st.cardDone) return;
+            var ok = b.dataset.k === c.cat;
+            S.st.tries++;
+            if (!ok) {
+              b.classList.add('wrong'); b.disabled = true;
+              var card = $('#sort-card');
+              card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+              $('#sort-fb').innerHTML = '<div class="hint">🤔 다시 생각해 볼까요? 모둠원과 의논해 보세요.</div>';
+              return;
+            }
+            S.st.cardDone = true;
+            var first = S.st.tries === 1;
+            if (first) S.st.firstOk++;
+            S.st.logs.push({ sceneId: sc.id, type: 'sort', value: c.text.slice(0, 60), correct: first, tries: S.st.tries - 1 });
+            b.classList.add('right');
+            U.$all('.sort-bin', body).forEach(function (x) { x.disabled = true; });
+            $('#sort-card').classList.add('done');
+            $('#sort-fb').innerHTML = '<div class="explain ok"><div class="ex-head">' + (first ? '⭕ 맞아요!' : '👍 맞아요!') +
+              ' <b>' + esc(c.cat) + '</b></div>' + (c.why ? U.richText(c.why, { dialogue: false }) : '') + '</div>';
+            var last = S.st.i >= cards.length - 1;
+            nextButtonFn(last ? '결과 보기 ▶' : '다음 카드 ▶', function () { if (last) summary(); else { S.st.i++; showCard(); } });
+          };
+        });
+      }
+      function summary() {
+        var need = Math.ceil(cards.length * 0.75);
+        var good = S.st.firstOk >= need;
+        if (good) { S.st.stamps = 1; stampEffect(); }
+        body.innerHTML = '<div class="sort-sum"><div class="big">' + S.st.firstOk + ' / ' + cards.length + '</div>' +
+          '<div>한 번에 맞힌 카드</div><div class="muted small">' + (good ? '🎉 도장 하나 획득!' : need + '장 넘게 맞히면 도장을 받아요. 그래도 잘했어요!') + '</div></div>' +
+          '<ul class="sort-list">' + cats.map(function (k, ki) {
+            return '<li class="b' + ki + '"><b>' + esc(k) + '</b><span>' + cards.filter(function (c) { return c.cat === k; }).map(function (c) { return U.inline(c.text); }).join('<br>') + '</span></li>';
+          }).join('') + '</ul>' +
+          (sc.explain ? '<div class="history-note"><div class="hn-title">📌 역사 한 줄</div>' + U.richText(sc.explain, { name: S.char.name, dialogue: false }) + '</div>' : '');
+        nextButton();
+      }
+    },
+
+    // ---------- 우리 반 단톡방: 선생님이 승인한 글을 모아 보기 ----------
+    '모아보기': function (sc) {
+      $('#body').innerHTML = '<div class="chat"><div class="chat-bar"><span>' + esc(S.cls) + '반 단톡방</span><small id="feed-n"></small></div>' +
+        '<div class="chat-list" id="feed-list"><div class="chat-sys">메시지를 불러오는 중…</div></div></div>';
+      S.st.feedKey = null;
+      if (S.feed) renderFeed(S.feed);
+      updateGate();
+      poll(true);
+    }
   };
+
+  // 단톡방 한 줄 → 메시지 정보
+  function chatLine(line) {
+    line = U.fillName(line, S.char.name).trim();
+    var m;
+    if ((m = line.match(/^\[속보\]\s*(.*)$/))) return { kind: 'news', text: m[1] };
+    if ((m = line.match(/^\[([^\]]+)\]$/))) return { kind: 'date', text: m[1] };
+    if ((m = line.match(/^([가-힣A-Za-z]{1,8})\s*:\s+(.+)$/))) return { kind: 'msg', who: m[1], text: m[2], me: m[1] === S.char.name };
+    return { kind: 'sys', text: line };
+  }
+  function chatLines(text) {
+    return String(text || '').split('\n').filter(function (l) { return l.trim(); }).map(chatLine);
+  }
+  var AV_COLORS = ['#c0392b', '#2471a3', '#1e8449', '#b9770e', '#7d3c98', '#117a65', '#a04000'];
+  function chatHtml(it, emoji) {
+    if (it.kind === 'date') return '<div class="chat-date"><span>' + esc(it.text) + '</span></div>';
+    if (it.kind === 'news') return '<div class="chat-news"><b>🚨 속보</b>' + U.inline(it.text) + '</div>';
+    if (it.kind === 'sys') return '<div class="chat-sys">' + U.inline(it.text) + '</div>';
+    if (it.me) return '<div class="msg me"><div class="bubble">' + U.inline(it.text) + '</div></div>';
+    var h = 0;
+    for (var i = 0; i < it.who.length; i++) h = (h * 31 + it.who.charCodeAt(i)) % 997;
+    return '<div class="msg"><span class="av" style="background:' + (emoji ? '#fff' : AV_COLORS[h % AV_COLORS.length]) + '">' + esc(emoji || it.who.charAt(0)) + '</span>' +
+      '<div><div class="who">' + esc(it.who) + '</div><div class="bubble">' + U.inline(it.text) + '</div></div></div>';
+  }
+  // 메시지를 하나씩 보여 줌 (화면을 누르거나 "한 번에 보기"를 누르면 바로 다 보임)
+  function playChat(items, done) {
+    var list = $('#chat-list'), typing = $('#chat-typing');
+    var my = S.st.token = {};
+    var i = 0;
+    function step() {
+      if (S.st.token !== my || !$('#chat-list')) return;
+      if (i >= items.length) { typing.hidden = true; done(); return; }
+      var it = items[i];
+      var wait = S.st.fast || it.kind === 'date' ? 0 : Math.min(2600, 700 + it.text.length * 35);
+      typing.hidden = !wait || it.me;
+      if (wait) typing.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      var t = setTimeout(go, wait);
+      S.st.fastHook = function () { clearTimeout(t); go(); };
+      function go() {
+        if (S.st.token !== my || !$('#chat-list')) return;
+        S.st.fastHook = null;
+        typing.hidden = true;
+        var el = U.h(chatHtml(it));
+        list.appendChild(el);
+        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        i++;
+        step();
+      }
+    }
+    step();
+  }
+
+  function nextButtonFn(label, fn) {
+    var a = $('#actions');
+    a.innerHTML = '<button class="btn primary big" id="next">' + label + '</button>';
+    $('#next').onclick = fn;
+    setTimeout(function () { var n = $('#next'); if (n) n.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 50);
+  }
+
+  function renderFeed(feed) {
+    var list = $('#feed-list');
+    if (!list || !S.scene || S.scene.type !== '모아보기') return;
+    var mine = (feed || []).filter(function (x) { return Number(x.lesson) === S.lesson; });
+    var key = mine.map(function (x) { return x.id; }).join(',');
+    if (key === S.st.feedKey) return;
+    S.st.feedKey = key;
+    $('#feed-n').textContent = mine.length ? mine.length + '개' : '';
+    if (!mine.length) { list.innerHTML = '<div class="chat-sys">아직 올라온 메시지가 없어요. 선생님이 확인하면 여기에 나와요.</div>'; return; }
+    var chars = S.content.characters;
+    list.innerHTML = mine.map(function (x) {
+      var c = chars.filter(function (k) { return k.num === Number(x.char); })[0] || { name: x.group + '모둠', emoji: '🙂' };
+      var me = Number(x.group) === S.group;
+      return chatHtml({ kind: 'msg', who: c.name + ' · ' + x.group + '모둠', text: x.text, me: false }, c.emoji).replace('class="msg"', 'class="msg' + (me ? ' ours' : '') + '"');
+    }).join('');
+  }
 
   function gateOpen(sc) {
     var gates = S.settings.gates || {};
@@ -291,11 +484,15 @@ var GroupView = (function () {
   }
   function updateGate() {
     var sc = S.scene;
-    if (!sc || sc.type !== '대기' || S.idx >= S.seq.length) return;
+    if (!sc || S.idx >= S.seq.length) return;
+    if (sc.type === '모아보기') {
+      if (!sc.gate) { if (!$('#next')) nextButton(); return; }
+    } else if (sc.type !== '대기') return;
     var open = gateOpen(sc);
     if (S.st.gateOpen === open && $('#actions').innerHTML) return;
     S.st.gateOpen = open;
-    if (open) nextButton('문이 열렸어요! 계속하기 ▶');
+    if (open) nextButton(sc.type === '모아보기' ? '다음으로 ▶' : '문이 열렸어요! 계속하기 ▶');
+    else if (sc.type === '모아보기') $('#actions').innerHTML = '<div class="waiting"><span class="dots"><i></i><i></i><i></i></span> 친구들 메시지를 읽어요. 선생님이 열면 다음으로 가요.</div>';
     else $('#actions').innerHTML = '<div class="waiting"><span class="dots"><i></i><i></i><i></i></span> 선생님을 기다리는 중…</div>';
   }
 
@@ -399,14 +596,20 @@ var GroupView = (function () {
   }
   function stopPolling() { S.polling = false; clearTimeout(S.pollTimer); }
 
-  function poll() {
+  function poll(once) {
     if (!S.polling) return;
-    Api.call('poll', { cls: S.cls, group: S.group }).then(function (d) {
+    if (once) { clearTimeout(S.pollTimer); if (S.pollBusy) return; }
+    S.pollBusy = true;
+    var wantFeed = !!(S.scene && S.scene.type === '모아보기');
+    Api.call('poll', { cls: S.cls, group: S.group, feed: wantFeed }).then(function (d) {
+      if (d.feed) { S.feed = d.feed; renderFeed(d.feed); }
       U.syncTime(d.now);
       return onPoll(d);
     }).catch(function (e) {
       if (e.network) setNet(false);
     }).then(function () {
+      S.pollBusy = false;
+      clearTimeout(S.pollTimer);
       if (S.polling) S.pollTimer = setTimeout(poll, CONFIG.POLL_MS);
     });
   }
@@ -414,7 +617,7 @@ var GroupView = (function () {
   // 학생이 지금 화면에서 무언가 하고 있는지 (고르기·퀴즈·투표·글쓰기)
   function busy() {
     var sc = S.scene;
-    return !!(sc && ['선택', '퀴즈', '투표', '글쓰기'].indexOf(sc.type) >= 0);
+    return !!(sc && ['선택', '퀴즈', '투표', '글쓰기', '단톡방', '분류'].indexOf(sc.type) >= 0);
   }
 
   function onPoll(d) {
