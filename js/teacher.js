@@ -93,7 +93,9 @@ var TeacherView = (function () {
       }).join('') + '</div></div>' +
       '<div class="t-ctrl timer"><span id="t-timer" class="t-timer">⏱ --:--</span><div class="seg small">' +
       [3, 5, 10].map(function (m) { return '<button data-min="' + m + '">' + m + '분</button>'; }).join('') +
-      '<button data-min="0">끄기</button></div></div>';
+      '<button data-min="0">끄기</button></div></div>' +
+      '<button class="btn ghost t-logout" id="top-logout" title="로그아웃하고 홈 화면으로">🚪 로그아웃</button>';
+    $('#top-logout').onclick = function () { if (confirm('로그아웃하고 홈 화면으로 갈까요?')) logout(); };
     U.$all('[data-cls]', $('#t-top')).forEach(function (b) {
       b.onclick = function () {
         if (b.dataset.cls === S.settings['class']) return;
@@ -117,6 +119,9 @@ var TeacherView = (function () {
     });
     tick();
   }
+
+  // 로그아웃하면 홈 화면으로 (주소의 ?view=teacher 를 지움)
+  function logout() { sessionStorage.removeItem('kh_pin'); location.href = U.baseUrl(); }
 
   function tick() {
     var el = $('#t-timer');
@@ -547,8 +552,7 @@ var TeacherView = (function () {
     if (dr) dr.onclick = function () { if (confirm('가상 데이터를 처음부터 다시 만들까요?')) { Demo.restart(); location.reload(); } };
     var dp = $('#demo-pause');
     if (dp) dp.onclick = function () { Demo.pause(!Demo.isPaused()); dp.textContent = Demo.isPaused() ? '▶ 가상 모둠 다시 움직이기' : '⏸ 가상 모둠 멈추기'; };
-    // 로그아웃하면 홈 화면으로 (주소의 ?view=teacher 를 지움)
-    $('#logout').onclick = function () { sessionStorage.removeItem('kh_pin'); location.href = U.baseUrl(); };
+    $('#logout').onclick = logout;
     var wipe = $('#wipe');
     if (wipe) wipe.onclick = function () { if (confirm('체험 데이터를 모두 지울까요?')) { MockStore.wipeAll(); Object.keys(localStorage).forEach(function (k) { if (k.indexOf('kh_') === 0) localStorage.removeItem(k); }); location.reload(); } };
   };
