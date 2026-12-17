@@ -11,8 +11,10 @@ const check = (name, cond, detail) => { results.push((cond ? 'PASS ' : 'FAIL ') 
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 820, height: 1180 } });
   // 로컬 체험 모드로 시험 + 1차시에 글쓰기 장면 하나를 추가해 글쓰기도 시험
-  await ctx.route('**/js/config.js', r => r.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(ROOT + 'js/config.js', 'utf8').replace(/API_URL: '[^']*'/, "API_URL: ''") }));
-  await ctx.route('**/content/seed.js', r => r.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(ROOT + 'content/seed.js', 'utf8') +
+  // 안전장치: 시험이 실제 Google 서버에 닿지 않게 모두 차단
+  await ctx.route(/script\.google(usercontent)?\.com/, r => r.abort());
+  await ctx.route('**/js/config.js*', r => r.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(ROOT + 'js/config.js', 'utf8').replace(/API_URL: '[^']*'/, "API_URL: ''") }));
+  await ctx.route('**/content/seed.js*', r => r.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(ROOT + 'content/seed.js', 'utf8') +
     "\nSEED.scenes.splice(2,0,{lesson:1,id:'L1-02W',type:'글쓰기',year:1910,title:'한마디',art:'✍️',text:'{이름}의 한마디를 적어요',options:'나는\\n오늘'});" }));
   const errors = [];
   const watch = p => { p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); }); };
