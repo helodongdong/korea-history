@@ -510,7 +510,7 @@ var TeacherView = (function () {
     body.innerHTML = '<div class="settings">' +
       (Api.demo ? '<div class="panel demo-panel"><h3>🎬 시연 모드</h3><p>2~6모둠은 <b>가상 모둠</b>이 스스로 움직여요. 진단 결과·투표·글도 모두 <b>가상 데이터</b>예요. Google 시트에는 아무것도 보내지 않아요.</p>' +
         '<p><b>학생 화면</b>: 아래 버튼으로 새 창을 열면 <b>1모둠</b>이 실제 모둠처럼 화면을 눌러 가며 스스로 진행해요. 두 창을 나란히 놓고 발표하세요. (같은 크롬에서 열어야 이어져요)</p>' +
-        '<p class="muted small">모든 모둠이 단계에서 기다리면 잠시 뒤 단계가 저절로 열리고, 학생 글은 4초 뒤 저절로 승인돼요. 발표자가 먼저 눌러도 돼요.</p>' +
+        '<p class="muted small">모든 모둠이 단계에서 기다리면 잠시 뒤 단계가 저절로 열리고, 학생 글은 몇 초 뒤 저절로 승인돼요. 발표자가 먼저 눌러도 돼요.</p>' +
         '<div class="row"><button class="btn primary" id="demo-student">🎴 학생 화면 새 창으로 열기</button><button class="btn ghost" id="demo-pause">' + (Demo.isPaused() ? '▶ 가상 모둠 다시 움직이기' : '⏸ 가상 모둠 멈추기') + '</button>' +
         '<button class="btn danger" id="demo-restart">처음부터 다시</button></div></div>' : '') +
       '<div class="panel"><h3>🔄 콘텐츠 반영</h3><p>Google 시트의 <b>콘텐츠 · 인물 · 진단문항</b> 탭을 고친 뒤 누르면 학생 화면에 바로 반영돼요.</p><button class="btn primary" id="reload">시트 내용 반영하기</button></div>' +

@@ -61,7 +61,7 @@ var Demo = (function () {
     MockStore.getGroups(CLS).forEach(function (g) {
       if (SIM_GROUPS.indexOf(g.group) < 0) return;
       call({ action: 'poll', cls: CLS, group: g.group }); // 접속 중 표시
-      if (!chance(0.3)) return;
+      if (!chance(0.45)) return;
       var seq = Core.buildSequence(content.scenes, lesson, g.char);
       var idx = (g.pos && g.pos[String(lesson)]) || 0;
       if (idx >= seq.length) return;
@@ -106,7 +106,7 @@ var Demo = (function () {
       var left = [];
       for (var n = 1; n <= 24; n++) if (have.indexOf(n) < 0) left.push(n);
       var dq = Core.normalizeContent(MockStore.getContent()).diag;
-      for (var m = 0; m < 2 && left.length; m++) addDiag(dq, 'post', left.splice(rnd(left.length), 1)[0], POST);
+      for (var m = 0; m < 3 && left.length; m++) addDiag(dq, 'post', left.splice(rnd(left.length), 1)[0], POST);
     }
   }
 
@@ -117,7 +117,7 @@ var Demo = (function () {
     var opened = Number((s.gates || {})[String(lesson)] || 0);
     // 글 승인 (4초 뒤)
     MockStore.getSubmissions(CLS).forEach(function (x) {
-      if (x.status === '대기' && Date.now() - Number(x.time) > 4000) { x.status = '승인'; MockStore.putSubmission(x); }
+      if (x.status === '대기' && Date.now() - Number(x.time) > 2500) { x.status = '승인'; MockStore.putSubmission(x); }
     });
     var gateScene = content.scenes.filter(function (x) {
       return x.lesson === lesson && (x.type === '대기' || (x.type === '모아보기' && x.gate)) && (x.gate || 1) === opened + 1;
@@ -134,11 +134,11 @@ var Demo = (function () {
     if (!waitSince[key]) { waitSince[key] = Date.now(); return; }
     var waited = Date.now() - waitSince[key];
     if (/진단 퀴즈/.test(gateScene.title)) {
-      if (s.quizMode !== 'post') { if (waited > 4000) MockStore.setSettings({ quizMode: 'post' }); return; }
+      if (s.quizMode !== 'post') { if (waited > 2000) MockStore.setSettings({ quizMode: 'post' }); return; }
       var posts = MockStore.getDiag().filter(function (d) { return d.cls === CLS && d.phase === 'post'; }).length;
       if (posts < 20) return;
     }
-    if (waited < (gateScene.type === '모아보기' ? 15000 : 7000)) return;
+    if (waited < (gateScene.type === '모아보기' ? 8000 : 3500)) return;
     var gates = Object.assign({}, s.gates || {});
     gates[String(lesson)] = gateScene.gate || 1;
     var patch = { gates: gates };
@@ -153,7 +153,7 @@ var Demo = (function () {
   function start() {
     if (!on || timer) return;
     seed();
-    timer = setInterval(step, 1500);
+    timer = setInterval(step, 1000);
   }
   function restart() {
     MockStore.wipeAll();

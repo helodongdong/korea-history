@@ -756,6 +756,8 @@ var GroupView = (function () {
     var enabled = Api.demo && !/[?&]auto=0(&|$)/.test(location.search) && sessionStorage.getItem('kh_auto') !== 'off';
     var run = 0; // 장면이 바뀔 때마다 늘어남 → 예전 장면의 동작은 멈춤
     var MEMBERS = ['학생1', '학생2', '학생3', '학생4'];
+    // 빠르기: 기다리는 시간에 곱하는 값 (작을수록 빠름). 주소에 &speed=0.3 처럼 붙여 바꿀 수 있어요.
+    var SPEED = Number((location.search.match(/[?&]speed=([\d.]+)/) || [])[1]) || 0.45;
 
     function panel() {
       if (!Api.demo || document.getElementById('auto-ctl')) return;
@@ -772,16 +774,17 @@ var GroupView = (function () {
     }
     function label() { var b = document.getElementById('auto-ctl'); if (b) b.textContent = enabled ? '⏸ 자동 진행 중' : '▶ 자동 진행'; }
 
-    function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+    function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms * SPEED); }); }
+    function pause(ms) { return new Promise(function (r) { setTimeout(r, ms); }); } // 빠르기와 상관없는 짧은 동작
     function alive(my) { return enabled && my === run; }
     // 누르는 모습 보이기
     async function tap(el, my) {
       if (!el || !alive(my)) return false;
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      await sleep(450);
+      await pause(300);
       if (!alive(my)) return false;
       el.classList.add('auto-tap');
-      await sleep(350);
+      await pause(250);
       el.classList.remove('auto-tap');
       if (!alive(my) || el.disabled) return false;
       el.click();
@@ -794,12 +797,12 @@ var GroupView = (function () {
         if (!alive(my)) return;
         el.value += text.charAt(i);
         el.dispatchEvent(new Event('input'));
-        await sleep(110 + Math.random() * 90);
+        await pause(55 + Math.random() * 45);
       }
     }
     async function waitFor(sel, my, ms) {
       var end = Date.now() + (ms || 600000);
-      while (alive(my) && Date.now() < end) { var el = $(sel); if (el) return el; await sleep(300); }
+      while (alive(my) && Date.now() < end) { var el = $(sel); if (el) return el; await pause(200); }
       return null;
     }
     function readTime(sc) {
@@ -915,7 +918,7 @@ var GroupView = (function () {
       } catch (e) { /* 화면이 바뀌면 조용히 멈춤 */ }
     }
 
-    return { join: join, scene: scene, chatScale: function () { return enabled ? 0.6 : 1; } };
+    return { join: join, scene: scene, chatScale: function () { return enabled ? Math.min(1, SPEED * 0.8) : 1; } };
   })();
 
   return { init: init };
