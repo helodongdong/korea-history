@@ -149,6 +149,8 @@ var Core = (function () {
       var a = str(req.action);
       if (TEACHER[a]) {
         var s = normSettings(S.getSettings());
+        // 시트에서 PIN을 직접 바꾼 직후라면 저장해 둔(캐시) 값이 옛날 값일 수 있으니, 한 번 시트에서 다시 읽고 확인
+        if (str(req.pin) !== s.pin && S.reloadSettings) s = normSettings(S.reloadSettings());
         if (str(req.pin) !== s.pin) throw new Error('PIN이 맞지 않아요.');
         return { ok: true, data: TEACHER[a](req, S, s) };
       }
@@ -697,6 +699,7 @@ var SETTING_NOTES = {
 var SheetStore = (function () {
   var cache = CacheService.getScriptCache();
   var TTL = 21600; // 6시간
+  var SETTINGS_TTL = 60; // 설정은 시트에서 직접 고칠 수 있으니 1분마다 시트에서 다시 읽음
 
   function book() {
     var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
@@ -766,8 +769,13 @@ var SheetStore = (function () {
       if (c) return c;
       var o = {};
       values('settings').forEach(function (r) { if (String(r[0]).trim()) o[String(r[0]).trim()] = r[1]; });
-      putJson('settings', o);
+      putJson('settings', o, SETTINGS_TTL);
       return o;
+    },
+    // 시트의 설정 탭을 직접 고쳤을 때 바로 다시 읽기
+    reloadSettings: function () {
+      cache.remove('settings');
+      return this.getSettings();
     },
     setSettings: function (patch) {
       var sh = sheet('settings');
@@ -782,7 +790,7 @@ var SheetStore = (function () {
         else { sh.appendRow([k, cell, SETTING_NOTES[k] || '']); index[k] = sh.getLastRow(); }
         cur[k] = cell;
       });
-      putJson('settings', cur);
+      putJson('settings', cur, SETTINGS_TTL);
     },
 
     // ---------- 콘텐츠 ----------

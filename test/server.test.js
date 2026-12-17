@@ -121,6 +121,19 @@ test('투표·글쓰기·승인, 반 초기화', () => {
   assert.strictEqual(st.subs.length, 0);
 });
 
+test('시트에서 PIN을 직접 바꾸면 캐시가 있어도 바로 적용된다', () => {
+  const env = makeEnv();
+  env.ctx.setup();
+  ok(env.call({ action: 'tLogin', pin: '1234' })); // 설정이 캐시에 올라감
+  const sh = env.ss.getSheetByName('설정');
+  const row = sh.data.findIndex(r => r[0] === 'pin');
+  sh.data[row][1] = '5678';
+  ok(env.call({ action: 'tLogin', pin: '5678' }));
+  assert.strictEqual(env.call({ action: 'tLogin', pin: '1234' }).ok, false, '옛 PIN은 거절');
+  sh.data[row][1] = 1234; // 시트가 숫자로 돌려주는 경우
+  ok(env.call({ action: 'tLogin', pin: '1234' }));
+});
+
 test('콘텐츠 새로고침은 버전을 올린다', () => {
   const env = makeEnv();
   env.ctx.setup();

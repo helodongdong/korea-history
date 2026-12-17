@@ -142,6 +142,8 @@ var Core = (function () {
       var a = str(req.action);
       if (TEACHER[a]) {
         var s = normSettings(S.getSettings());
+        // 시트에서 PIN을 직접 바꾼 직후라면 저장해 둔(캐시) 값이 옛날 값일 수 있으니, 한 번 시트에서 다시 읽고 확인
+        if (str(req.pin) !== s.pin && S.reloadSettings) s = normSettings(S.reloadSettings());
         if (str(req.pin) !== s.pin) throw new Error('PIN이 맞지 않아요.');
         return { ok: true, data: TEACHER[a](req, S, s) };
       }
