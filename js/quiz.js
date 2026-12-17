@@ -4,7 +4,8 @@
 var QuizView = (function () {
   'use strict';
   var $ = U.$, esc = U.esc;
-  var S = { root: null, settings: null, diag: [], phase: '', who: null, answers: [], i: 0, timer: null };
+  // screen: 지금 보이는 화면 (wait 대기 · form 인적사항 · q 문제 · review 제출 전 · done 제출 완료)
+  var S = { root: null, settings: null, diag: [], phase: '', screen: '', who: null, answers: [], i: 0, timer: null };
   var PHASE = { pre: '사전', post: '사후' };
 
   function init(root) {
@@ -26,26 +27,40 @@ var QuizView = (function () {
 
   function doneKey(phase, cls) { return 'diag_done_' + cls + '_' + phase; }
 
+  // 4초마다 선생님 설정을 확인합니다. 화면은 "퀴즈 상태가 바뀌었을 때만" 다시 그립니다.
+  // (예전에는 인적사항을 적는 중에도 4초마다 다시 그려서 입력이 지워지는 오류가 있었음)
   function apply(settings) {
     S.settings = settings;
     var mode = settings.quizMode;
-    if (S.phase && S.phase === mode && S.who) return poll(); // 푸는 중
-    if (mode !== 'pre' && mode !== 'post') { S.phase = ''; renderWait(); return poll(); }
+    var open = mode === 'pre' || mode === 'post';
+    // 문제를 푸는 중이면 화면을 절대 건드리지 않음 (선생님이 닫아도 답은 남고, 제출할 때 안내)
+    if (S.screen === 'q' || S.screen === 'review') return poll();
+    if (!open) {
+      if (S.screen !== 'wait') { S.phase = ''; renderWait(); }
+      return poll();
+    }
+    if (S.phase === mode && (S.screen === 'form' || S.screen === 'done')) return poll();
     S.phase = mode;
-    if (U.store(doneKey(mode, settings['class']))) { renderDone(U.store(doneKey(mode, settings['class']))); return poll(); }
-    renderForm();
+    var done = U.store(doneKey(mode, settings['class']));
+    if (done) renderDone(done); else renderForm();
     poll();
   }
 
   function renderWait() {
+    S.screen = 'wait';
     S.who = null;
     S.root.innerHTML = '<div class="center-card quiz-wait"><div class="big-emoji">📝</div><h2>진단 퀴즈</h2>' +
       '<p>선생님이 퀴즈를 열면 자동으로 시작돼요.</p><div class="waiting"><span class="dots"><i></i><i></i><i></i></span> 기다리는 중…</div></div>' + U.localBadge();
   }
 
   function renderForm() {
+    S.screen = 'form';
     var cls = S.settings['class'];
     var saved = U.store('quiz_who') || {};
+    // 사전→사후로 바뀌는 순간 적고 있던 내용이 있으면 살림
+    var typedNum = $('#qnum'), typedName = $('#qname');
+    if (typedNum && typedNum.value) saved.number = typedNum.value;
+    if (typedName && typedName.value) saved.name = typedName.value;
     S.root.innerHTML = '<div class="center-card quiz-form"><div class="big-emoji">📝</div>' +
       '<h2>' + PHASE[S.phase] + ' 진단 퀴즈</h2>' +
       '<p class="muted">' + S.diag.length + '문제 · 점수와 상관없어요. 아는 만큼만 솔직하게!</p>' +
@@ -72,6 +87,7 @@ var QuizView = (function () {
   }
 
   function renderQ() {
+    S.screen = 'q';
     var q = S.diag[S.i];
     var n = S.diag.length;
     S.root.innerHTML = '<div class="quiz-q"><div class="q-top"><span>' + PHASE[S.phase] + ' 진단</span><span><b>' + (S.i + 1) + '</b> / ' + n + '</span></div>' +
@@ -95,6 +111,7 @@ var QuizView = (function () {
   }
 
   function renderReview() {
+    S.screen = 'review';
     var blank = S.diag.filter(function (q, i) { return S.answers[i] === undefined; }).length;
     S.root.innerHTML = '<div class="center-card"><div class="big-emoji">📮</div><h2>다 풀었어요!</h2>' +
       '<p>' + esc(S.who.cls) + '반 ' + S.who.number + '번 ' + esc(S.who.name) + '</p>' +
@@ -120,6 +137,7 @@ var QuizView = (function () {
   }
 
   function renderDone(rec) {
+    S.screen = 'done';
     S.who = null;
     var post = rec.phase === 'post';
     S.root.innerHTML = '<div class="center-card"><div class="big-emoji">🙌</div><h2>제출 완료!</h2>' +

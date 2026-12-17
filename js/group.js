@@ -411,6 +411,12 @@ var GroupView = (function () {
     });
   }
 
+  // 학생이 지금 화면에서 무언가 하고 있는지 (고르기·퀴즈·투표·글쓰기)
+  function busy() {
+    var sc = S.scene;
+    return !!(sc && ['선택', '퀴즈', '투표', '글쓰기'].indexOf(sc.type) >= 0);
+  }
+
   function onPoll(d) {
     var s = d.settings;
     var old = S.settings;
@@ -424,7 +430,14 @@ var GroupView = (function () {
     var needRender = false;
     var chain = Promise.resolve();
     if (s.contentVersion !== old.contentVersion) {
-      chain = Api.call('bootstrap').then(function (b) { S.content = b.content; rebuild(); S.idx = Math.min(S.idx, S.seq.length); render(); });
+      // 선생님이 시트 내용을 반영했을 때: 학생이 답하거나 글을 쓰는 중이면 지금 화면은 그대로 두고,
+      // 다음 장면부터 새 내용을 보여줌 (예전에는 쓰던 글·투표가 지워졌음)
+      chain = Api.call('bootstrap').then(function (b) {
+        S.content = b.content;
+        rebuild();
+        S.idx = Math.min(S.idx, S.seq.length);
+        if (!busy()) render();
+      });
     }
     if (d.group.char !== S.g.char) { S.g.char = d.group.char; S.g.members = d.group.members; needRender = true; }
     if (s.lesson !== S.lesson) {

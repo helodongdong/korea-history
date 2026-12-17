@@ -64,7 +64,7 @@ var TeacherView = (function () {
       S.settings = d.settings;
       U.syncTime(d.now);
       renderTop();
-      renderTab(true);
+      renderTab(false); // 입력 중인 칸은 지우지 않도록 바뀐 부분만 다시 그림
     }).catch(function (e) { U.toast(e.message); });
   }
 
