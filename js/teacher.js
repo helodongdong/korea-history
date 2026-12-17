@@ -475,7 +475,8 @@ var TeacherView = (function () {
     body.innerHTML = '<div class="settings">' +
       '<div class="panel"><h3>🔄 콘텐츠 반영</h3><p>Google 시트의 <b>콘텐츠 · 인물 · 진단문항</b> 탭을 고친 뒤 누르면 학생 화면에 바로 반영돼요.</p><button class="btn primary" id="reload">시트 내용 반영하기</button></div>' +
       '<div class="panel"><h3>🧹 반 기록 초기화</h3><p>리허설 뒤에 쓰세요. 선택한 반의 <b>모둠·기록·학생 글·진단 결과</b>가 모두 지워져요.</p>' +
-      '<div class="row"><select id="reset-cls" class="input">' + CONFIG.CLASSES.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('') + '</select>' +
+      '<div class="row"><select id="reset-cls" class="input">' + CONFIG.CLASSES.map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '반</option>'; }).join('') +
+      '<option value="T">T반 (테스트용)</option>' + '</select>' +
       '<button class="btn danger" id="reset">초기화</button></div></div>' +
       '<div class="panel"><h3>ℹ️ 연결 정보</h3><p>' + (Api.local ? '<b>로컬 체험 모드</b> — js/config.js 에 API_URL을 넣으면 Google 시트와 연결돼요.' : 'Google 시트와 연결됨') + '</p>' +
       '<p class="muted small">PIN은 Google 시트의 <b>설정</b> 탭에서 바꿀 수 있어요.</p>' +

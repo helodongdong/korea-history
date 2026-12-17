@@ -224,17 +224,14 @@ var SheetStore = (function () {
 
     // ---------- 진단 퀴즈 ----------
     putDiag: function (rec) {
-      var sh = sheet('diagRes');
-      var rows = values('diagRes');
-      var rowNo = 0;
-      rows.forEach(function (r, i) { if (String(r[0]) === rec.key) rowNo = i + 2; });
       var line = [rec.key, new Date(rec.time), rec.cls, rec.phase === 'pre' ? '사전' : '사후', rec.number, rec.name,
         rec.score, rec.total, JSON.stringify(rec.answers), JSON.stringify(rec.marks)];
-      if (rowNo) sh.getRange(rowNo, 1, 1, line.length).setValues([line]);
-      else sh.appendRow(line);
+      sheet('diagRes').appendRow(line); // appendRow는 동시에 여러 명이 불러도 줄이 겹치지 않음
     },
     getDiag: function () {
-      return values('diagRes').map(function (r) {
+      var latest = {};
+      values('diagRes').forEach(function (r) { if (String(r[0])) latest[String(r[0])] = r; }); // 같은 학생은 마지막 제출만
+      return Object.keys(latest).map(function (k) { return latest[k]; }).map(function (r) {
         var marks = [], answers = [];
         try { marks = JSON.parse(r[9]); } catch (e) {}
         try { answers = JSON.parse(r[8]); } catch (e) {}

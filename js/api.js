@@ -16,7 +16,7 @@ var Api = (function () {
       });
     }
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 20000);
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 45000);
     // Content-Type을 지정하지 않으면 text/plain 으로 보내져 CORS 사전 요청 없이 Apps Script에 닿습니다.
     return fetch(CONFIG.API_URL, {
       method: 'POST',

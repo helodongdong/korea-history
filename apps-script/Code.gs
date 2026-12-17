@@ -223,11 +223,13 @@ var Core = (function () {
     progress: function (req, S) {
       var cls = str(req.cls);
       var group = num(req.group, 0);
-      return S.withLock(function () {
+      var fresh = false;
+      var result = S.withLock(function () {
         var g = findGroup(S, cls, group);
         if (!g) throw new Error('모둠 정보가 없어요. 다시 참여해 주세요.');
         var seq = num(req.seq, 0);
         if (seq && seq <= num(g.seq, 0)) return g; // 이미 반영된 요청(재전송)
+        fresh = true;
         var lesson = String(num(req.lesson, 1));
         g.pos = g.pos || {};
         g.pos[lesson] = num(req.idx, 0);
@@ -240,16 +242,20 @@ var Core = (function () {
         g.seq = seq || num(g.seq, 0);
         g.updated = now();
         S.putGroup(g);
+        return g;
+      });
+      // 기록(로그)은 잠금 밖에서 추가 → 다른 모둠이 덜 기다림
+      if (fresh) {
         var logs = (req.logs || []).map(function (l) {
           return {
-            time: num(l.time, now()), cls: cls, lesson: num(req.lesson, 1), group: group, char: g.char,
+            time: num(l.time, now()), cls: cls, lesson: num(req.lesson, 1), group: group, char: result.char,
             sceneId: str(l.sceneId), type: str(l.type), value: str(l.value),
             correct: l.correct === undefined ? '' : (l.correct ? 'Y' : 'N'), tries: str(l.tries)
           };
         });
         if (logs.length) S.appendLogs(logs);
-        return g;
-      });
+      }
+      return result;
     },
 
     submit: function (req, S) {
@@ -282,7 +288,8 @@ var Core = (function () {
         key: cls + '|' + phase + '|' + number, time: now(), cls: cls, phase: phase,
         number: number, name: name, answers: answers, marks: marks, score: score, total: diag.length
       };
-      S.withLock(function () { S.putDiag(rec); });
+      // 잠금 없이 한 줄만 추가합니다. 같은 학생이 다시 내면 읽을 때 마지막 답만 씁니다.
+      S.putDiag(rec);
       return { saved: true };
     }
   };
@@ -887,17 +894,14 @@ var SheetStore = (function () {
 
     // ---------- 진단 퀴즈 ----------
     putDiag: function (rec) {
-      var sh = sheet('diagRes');
-      var rows = values('diagRes');
-      var rowNo = 0;
-      rows.forEach(function (r, i) { if (String(r[0]) === rec.key) rowNo = i + 2; });
       var line = [rec.key, new Date(rec.time), rec.cls, rec.phase === 'pre' ? '사전' : '사후', rec.number, rec.name,
         rec.score, rec.total, JSON.stringify(rec.answers), JSON.stringify(rec.marks)];
-      if (rowNo) sh.getRange(rowNo, 1, 1, line.length).setValues([line]);
-      else sh.appendRow(line);
+      sheet('diagRes').appendRow(line); // appendRow는 동시에 여러 명이 불러도 줄이 겹치지 않음
     },
     getDiag: function () {
-      return values('diagRes').map(function (r) {
+      var latest = {};
+      values('diagRes').forEach(function (r) { if (String(r[0])) latest[String(r[0])] = r; }); // 같은 학생은 마지막 제출만
+      return Object.keys(latest).map(function (k) { return latest[k]; }).map(function (r) {
         var marks = [], answers = [];
         try { marks = JSON.parse(r[9]); } catch (e) {}
         try { answers = JSON.parse(r[8]); } catch (e) {}
