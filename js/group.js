@@ -85,9 +85,7 @@ var GroupView = (function () {
   function start() {
     S.lesson = S.settings.lesson;
     rebuild();
-    var local = U.store(posKey()) || 0;
-    var server = (S.g.pos && S.g.pos[String(S.lesson)]) || 0;
-    S.idx = Math.min(Math.max(local, server), S.seq.length);
+    S.idx = Math.min(resumeIdx(S.g), S.seq.length);
     render();
     startPolling();
     flush();
@@ -96,6 +94,13 @@ var GroupView = (function () {
   function rebuild() {
     S.seq = Core.buildSequence(S.content.scenes, S.lesson, S.g.char);
     S.char = S.content.characters.filter(function (c) { return c.num === S.g.char; })[0] || { name: '', emoji: '🙂', job: '' };
+  }
+  // 이어서 할 위치: 보내지 못한 기록이 없으면 서버 기록을 믿음
+  // (반 기록 초기화·시연 '처음부터 다시' 뒤에 예전 위치로 건너뛰지 않도록)
+  function resumeIdx(g) {
+    var server = (g && g.pos && g.pos[String(S.lesson)]) || 0;
+    if (!(U.store('queue') || []).length) return server;
+    return Math.max(U.store(posKey()) || 0, server);
   }
   function posKey() { return 'pos_' + S.cls + '_' + S.group + '_' + S.lesson; }
 
@@ -658,6 +663,9 @@ var GroupView = (function () {
   function setNet(ok) { document.body.classList.toggle('offline', !ok); }
 
   function resetSession(msg) {
+    if (S.cls && S.group) {
+      for (var l = 1; l <= 3; l++) U.store('pos_' + S.cls + '_' + S.group + '_' + l, null);
+    }
     U.store('session', null);
     U.store('queue', null);
     stopPolling();
@@ -722,9 +730,7 @@ var GroupView = (function () {
     if (d.group.char !== S.g.char) { S.g.char = d.group.char; S.g.members = d.group.members; needRender = true; }
     if (s.lesson !== S.lesson) {
       S.lesson = s.lesson;
-      var local = U.store(posKey()) || 0;
-      var server = (d.group.pos && d.group.pos[String(s.lesson)]) || 0;
-      S.idx = Math.max(local, server);
+      S.idx = resumeIdx(d.group);
       needRender = true;
     }
     if (!(U.store('queue') || []).length && typeof d.group.stamps === 'number') {
@@ -768,7 +774,7 @@ var GroupView = (function () {
         enabled = !enabled;
         sessionStorage.setItem('kh_auto', enabled ? 'on' : 'off');
         label();
-        if (enabled) { if (S.scene) scene(S.scene); else if ($('.group-grid')) join(); }
+        if (enabled) { if (!S.g && $('.group-btn')) join(); else if (S.scene) scene(S.scene); }
         else run++;
       };
     }
@@ -848,11 +854,12 @@ var GroupView = (function () {
           }
           case '투표': {
             await sleep(1500);
-            var need = S.g.count || 4;
+            var need = S.g.count || (S.g.members || []).length || 4;
             for (var v = 0; v < need; v++) {
               var r = Math.random(), k = r < 0.5 ? 0 : r < 0.85 ? 1 : 2;
               await tap(U.$all('.vote', S.root)[k], my);
-              await sleep(900);
+              await pause(800); // 투표 버튼은 0.7초 동안 잠김 → 빠르기와 상관없이 기다림
+              await sleep(500);
             }
             return next(1000);
           }

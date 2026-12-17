@@ -157,6 +157,8 @@ var Demo = (function () {
   }
   function restart() {
     MockStore.wipeAll();
+    // 학생 창이 기억하던 위치·모둠·보낼 기록도 지움 (kh_d_*)
+    Object.keys(localStorage).forEach(function (k) { if (k.indexOf('kh_d_') === 0) localStorage.removeItem(k); });
     MockStore.setSettings({ 'class': CLS, lesson: 1, quizMode: 'off', gates: {} });
     seed();
   }
