@@ -5,7 +5,8 @@
  */
 var MockStore = (function () {
   'use strict';
-  var P = 'kh_mock_';
+  // 시연 모드(&demo=1)는 따로 저장해 로컬 체험 데이터와 섞이지 않게 함
+  var P = /[?&]demo=1(&|$)/.test(location.search) ? 'kh_demo_' : 'kh_mock_';
   function get(k, d) {
     try { var v = localStorage.getItem(P + k); return v ? JSON.parse(v) : d; } catch (e) { return d; }
   }

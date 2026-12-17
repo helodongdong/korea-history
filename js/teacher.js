@@ -26,6 +26,7 @@ var TeacherView = (function () {
     S.root = root;
     document.body.classList.add('teacher');
     var pin = sessionStorage.getItem('kh_pin');
+    if (Api.demo) { Demo.start(); login(Core.normSettings(MockStore.getSettings()).pin, true); return; }
     if (pin) login(pin, true); else renderLogin();
   }
 
@@ -220,6 +221,8 @@ var TeacherView = (function () {
       var lo = seq.length ? seq[0].year || y : y;
       var hi = seq.length ? seq[seq.length - 1].year || y : y;
       var yy = seq.length && hi > lo ? lo + (hi - lo) * frac : y;
+      // 긴 시대를 지나는 차시(3차시 1923→1945)는 지금 장면의 연도에 그대로 표시
+      if (hi - lo >= 10) yy = (seq[Math.min(idx, seq.length - 1)] || {}).year || yy;
       html += '<div class="tl-marker' + (online(g.group) ? '' : ' off') + '" style="left:' + pos(yy) + '%;top:' + (i * 46 + 4) + 'px" title="' + esc(c.name) + ' · ' + esc(g.title || '') + '">' +
         '<span class="emo">' + esc(c.emoji) + '</span><span class="gn">' + g.group + '</span></div>';
     });
@@ -250,8 +253,12 @@ var TeacherView = (function () {
       return '<div class="gate-row ' + (isOpen ? 'open' : '') + '"><span>' + (isOpen ? '✅' : '🔒') + ' ' + esc(sc.title) +
         '<small>' + (isOpen ? '열림' : '기다리는 모둠 ' + waiting + ' / ' + groups.length) + '</small></span>' +
         '<button class="btn ' + (isOpen ? 'ghost' : 'primary') + '" data-gate="' + k + '">' + (isOpen ? '닫기' : '열기' + (ev ? ' + 📣' : '')) + '</button></div>' +
-        (ev && !isOpen ? '<div class="gate-ev muted small">열면 모든 화면에 「' + esc(ev.title) + '」 장면이 8초 동안 나와요.</div>' : '');
+        (ev && !isOpen ? '<div class="gate-ev muted small">열면 모든 화면에 「' + esc(ev.title) + '」 장면이 8초 동안 나와요.</div>' : '') +
+        (/진단 퀴즈/.test(sc.title) ? '<div class="gate-ev small">📝 사후 퀴즈: ' + (S.settings.quizMode === 'post' ? '<b>열림</b> · 학생들은 📱 접속 QR 탭의 진단 퀴즈 QR로 풀어요' :
+          '<button class="btn primary" data-postquiz>사후 퀴즈 열기</button>') + '</div>' : '');
     }).join('');
+    var pq = el.querySelector('[data-postquiz]');
+    if (pq) pq.onclick = function () { setSettings({ quizMode: 'post' }); };
     U.$all('[data-gate]', el).forEach(function (b) {
       b.onclick = function () {
         var k = Number(b.dataset.gate);
@@ -281,12 +288,15 @@ var TeacherView = (function () {
       var idx = (g.pos && g.pos[String(lesson)]) || 0;
       var pct = seq.length ? Math.round(idx / seq.length * 100) : 0;
       var on = online(g.group);
+      var locks = seq.filter(function (x) { return x.type === '암호'; });
+      var opened = seq.slice(0, idx).filter(function (x) { return x.type === '암호'; }).length;
+      var lockHtml = locks.length ? '<span title="연 금고">' + locks.map(function (x, i) { return i < opened ? '🔓' : '🔒'; }).join('') + '</span>' : '';
       return '<div class="gcard' + (on ? '' : ' off') + '"><div class="gc-head"><span class="gc-emo">' + esc(c.emoji) + '</span>' +
         '<span><b>' + g.group + '모둠</b> · ' + esc(c.name) + '<small>' + esc(c.job) + '</small></span>' +
         '<span class="dot ' + (on ? 'on' : '') + '" title="' + (on ? '접속 중' : '연결 끊김') + '"></span></div>' +
         '<div class="gc-scene">' + esc(idx >= seq.length && seq.length ? '✅ 차시 완료' : (g.title || '시작 전')) + '</div>' +
         '<div class="progress"><i style="width:' + pct + '%"></i></div>' +
-        '<div class="gc-foot"><span>' + idx + ' / ' + seq.length + '</span><span>🔴 ' + (g.stamps || 0) + '</span></div>' +
+        '<div class="gc-foot"><span>' + idx + ' / ' + seq.length + '</span>' + lockHtml + '<span>🔴 ' + (g.stamps || 0) + '</span></div>' +
         '<div class="gc-members">' + esc((g.members || []).join(' · ') || '모둠원 이름 없음') + '</div>' +
         '<select class="gc-char" data-g="' + g.group + '" title="인물 바꾸기">' + S.content.characters.map(function (x) {
           return '<option value="' + x.num + '"' + (x.num === g.char ? ' selected' : '') + '>' + esc(x.emoji + ' ' + x.name + ' (' + x.job + ')') + '</option>';
@@ -307,8 +317,8 @@ var TeacherView = (function () {
   TAB.qr = function (body, full) {
     if (!full) return;
     var base = U.baseUrl();
-    var g = base + '?view=group';
-    var q = base + '?view=quiz';
+    var g = base + '?view=group' + (Api.demo ? '&demo=1' : '');
+    var q = base + '?view=quiz' + (Api.demo ? '&demo=1' : '');
     body.innerHTML = '<div class="qr-wrap">' +
       '<div class="qr-card"><h2>🎴 모둠 참여</h2><div class="qr">' + U.qrSvg(g) + '</div><div class="qr-url">' + esc(g) + '</div><p>모둠당 아이패드 1대로 찍어요</p></div>' +
       '<div class="qr-card"><h2>📝 진단 퀴즈</h2><div class="qr">' + U.qrSvg(q) + '</div><div class="qr-url">' + esc(q) + '</div><p>각자 휴대폰으로 찍어요</p></div>' +
@@ -433,7 +443,7 @@ var TeacherView = (function () {
   }
 
   function reportHtml(r) {
-    var html = diagChart(r);
+    var html = (Api.demo ? '<div class="demo-warn">🎬 <b>시연 모드 · 가상 데이터</b> — 실제 수업 결과가 아니에요. 발표의 "수업 결과"에는 실제 반의 결과를 쓰세요.</div>' : '') + diagChart(r);
     // 흥미 투표
     var lessons = Object.keys(r.votes).sort();
     html += '<div class="panel"><h3>🗳️ 차시별 흥미 투표</h3>' + (lessons.length ? '<div class="vote-grid">' + lessons.map(function (l) {
@@ -449,7 +459,7 @@ var TeacherView = (function () {
     }).join('') + '</div>' : '<p class="muted">아직 투표가 없어요.</p>') + '</div>';
     // 모둠별 참여
     html += '<div class="panel"><h3>🙋 모둠별 참여 기록 <small class="muted">기록 ' + r.totalLogs + '건</small></h3>' + (r.groups.length ?
-      '<table class="tbl"><thead><tr><th>반</th><th>모둠</th><th>인물</th><th>선택</th><th>퀴즈</th><th>첫 시도 정답</th><th>카드 분류</th><th>투표</th><th>글</th></tr></thead><tbody>' +
+      '<table class="tbl"><thead><tr><th>반</th><th>모둠</th><th>인물</th><th>선택</th><th>퀴즈·금고</th><th>첫 시도 정답</th><th>카드 분류</th><th>투표</th><th>글</th></tr></thead><tbody>' +
       r.groups.map(function (g) {
         var c = charOf(g.char);
         return '<tr><td>' + esc(g.cls) + '</td><td>' + g.group + '</td><td>' + esc(c.emoji + ' ' + c.name) + '</td><td>' + g.choice + '</td><td>' + g.quiz + '</td><td>' +
@@ -457,7 +467,7 @@ var TeacherView = (function () {
       }).join('') + '</tbody></table>' : '<p class="muted">아직 기록이 없어요.</p>') + '</div>';
     // 퀴즈별 정답률
     if (r.quiz.length) {
-      html += '<div class="panel"><h3>❓ 수업 중 퀴즈 · 첫 시도 정답률</h3><div class="qbars">' + r.quiz.map(function (q) {
+      html += '<div class="panel"><h3>❓ 수업 중 퀴즈·금고 · 첫 시도 정답률</h3><div class="qbars">' + r.quiz.map(function (q) {
         return '<div class="qbar"><div class="qb-label" title="' + esc(q.text) + '"><b>' + q.lesson + '차시</b> ' + esc(q.title) + ' <small class="muted">' + esc(q.text.slice(0, 40)) + '</small></div>' +
           '<div class="qb-bars"><div class="bar-line"><span class="track"><i class="bar post" style="width:' + q.rate + '%" title="' + q.n + '모둠 중 ' + q.rate + '%"></i></span><span class="val">' + q.rate + '%</span></div></div></div>';
       }).join('') + '</div></div>';
@@ -476,7 +486,7 @@ var TeacherView = (function () {
   }
 
   function summaryText(r) {
-    var lines = ['[' + r.cls + '] 일제강점기 이벤트 수업 결과'];
+    var lines = [(Api.demo ? '[시연용 가상 데이터 — 실제 결과 아님] ' : '') + '[' + r.cls + '] 일제강점기 이벤트 수업 결과'];
     lines.push('· 진단 퀴즈 평균 정답률: 사전 ' + pct(r.pre.avg) + ' (' + r.pre.n + '명) → 사후 ' + pct(r.post.avg) + ' (' + r.post.n + '명)');
     if (r.matched.n) lines.push('· 두 번 모두 응시 ' + r.matched.n + '명 중 ' + r.matched.improved + '명 점수 상승');
     Object.keys(r.votes).sort().forEach(function (l) {
@@ -493,6 +503,10 @@ var TeacherView = (function () {
   TAB.settings = function (body, full) {
     if (!full) return;
     body.innerHTML = '<div class="settings">' +
+      (Api.demo ? '<div class="panel demo-panel"><h3>🎬 시연 모드</h3><p>2~6모둠은 <b>가상 모둠</b>이 스스로 움직여요. 진단 결과·투표·글도 모두 <b>가상 데이터</b>예요. Google 시트에는 아무것도 보내지 않아요.</p>' +
+        '<p class="muted small">1모둠은 비워 두었어요. 다른 탭이나 기기에서 <b>' + esc(U.baseUrl() + '?view=group&demo=1') + '</b> 을 열어 직접 시연할 수 있어요. (같은 브라우저에서만 이어져요)</p>' +
+        '<div class="row"><button class="btn ghost" id="demo-pause">' + (Demo.isPaused() ? '▶ 가상 모둠 다시 움직이기' : '⏸ 가상 모둠 멈추기') + '</button>' +
+        '<button class="btn danger" id="demo-restart">처음부터 다시</button></div></div>' : '') +
       '<div class="panel"><h3>🔄 콘텐츠 반영</h3><p>Google 시트의 <b>콘텐츠 · 인물 · 진단문항</b> 탭을 고친 뒤 누르면 학생 화면에 바로 반영돼요.</p><button class="btn primary" id="reload">시트 내용 반영하기</button></div>' +
       (Api.local ? '' : '<div class="panel"><h3>📥 차시 기본 내용 넣기</h3><p>시트의 <b>콘텐츠</b> 탭에 새 차시 장면을 넣어요. <b>고른 차시 줄만</b> 바뀌고, 다른 차시에서 고친 내용은 그대로예요.</p>' +
         '<div class="row"><select id="imp-lesson" class="input"><option value="2">2차시</option><option value="3">3차시</option></select>' +
@@ -524,6 +538,10 @@ var TeacherView = (function () {
       if (typed !== '초기화') return;
       T('tReset', { cls: c }).then(function () { U.toast(c + '반 기록을 지웠어요.'); poll(); }).catch(function (e) { U.toast(e.message); });
     };
+    var dr = $('#demo-restart');
+    if (dr) dr.onclick = function () { if (confirm('가상 데이터를 처음부터 다시 만들까요?')) { Demo.restart(); location.reload(); } };
+    var dp = $('#demo-pause');
+    if (dp) dp.onclick = function () { Demo.pause(!Demo.isPaused()); dp.textContent = Demo.isPaused() ? '▶ 가상 모둠 다시 움직이기' : '⏸ 가상 모둠 멈추기'; };
     $('#logout').onclick = function () { sessionStorage.removeItem('kh_pin'); location.reload(); };
     var wipe = $('#wipe');
     if (wipe) wipe.onclick = function () { if (confirm('체험 데이터를 모두 지울까요?')) { MockStore.wipeAll(); Object.keys(localStorage).forEach(function (k) { if (k.indexOf('kh_') === 0) localStorage.removeItem(k); }); location.reload(); } };

@@ -12,7 +12,7 @@ var GroupView = (function () {
     { icon: '✏️', name: '기록', desc: '중요한 낱말을 공책에 적어요' },
     { icon: '🎤', name: '발표', desc: '모둠의 생각을 반 친구들에게 말해요' }
   ];
-  var TYPE_LABEL = { '인물소개': '인물 카드', '스토리': '이야기', '선택': '선택', '퀴즈': '퀴즈', '투표': '투표', '글쓰기': '글쓰기', '대기': '잠깐!', '단톡방': '단톡방', '분류': '카드 분류', '모아보기': '우리 반 단톡방' };
+  var TYPE_LABEL = { '인물소개': '인물 카드', '스토리': '이야기', '선택': '선택', '퀴즈': '퀴즈', '투표': '투표', '글쓰기': '글쓰기', '대기': '잠깐!', '단톡방': '단톡방', '분류': '카드 분류', '모아보기': '우리 반 단톡방', '암호': '비밀 금고' };
 
   var S = {
     content: null, settings: null, cls: '', group: 0, g: null,
@@ -392,6 +392,55 @@ var GroupView = (function () {
       }
     },
 
+    // ---------- 암호(비밀 금고): 이야기 속 비밀번호를 입력해 잠금 해제 ----------
+    '암호': function (sc) {
+      var answers = String(sc.answer || '').split('|').map(normCode).filter(Boolean);
+      var numeric = answers.length && answers.every(function (x) { return /^\d+$/.test(x); });
+      var body = $('#body');
+      body.innerHTML = (sc.options.length ? '<div class="clues">' + sc.options.map(function (o) {
+        return '<div class="clue">' + U.inline(U.fillName(o, S.char.name)) + '</div>';
+      }).join('') + '</div>' : '') +
+        '<div class="lock" id="lock"><div class="lock-icon" id="lock-icon">🔒</div>' +
+        '<input class="input code" id="code" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"' +
+        (numeric ? ' inputmode="numeric"' : '') + ' placeholder="' + (numeric ? '숫자' : '비밀번호') + '를 입력해요">' +
+        '<button class="btn primary big" id="unlock">🔓 열기</button></div><div id="lock-fb"></div>';
+      S.st.wrong = 0;
+      var input = $('#code');
+      $('#unlock').onclick = tryOpen;
+      input.onkeydown = function (e) { if (e.key === 'Enter') tryOpen(); };
+      function tryOpen() {
+        if (S.st.done) return;
+        var v = normCode(input.value);
+        if (!v) { U.toast('비밀번호를 입력해 주세요!'); return; }
+        if (answers.indexOf(v) >= 0) return open(true);
+        S.st.wrong++;
+        var lock = $('#lock');
+        lock.classList.remove('shake'); void lock.offsetWidth; lock.classList.add('shake');
+        input.select();
+        var first = answers[0] || '';
+        var msg = '❌ 비밀번호가 틀렸어요.';
+        if (S.st.wrong >= 5) return open(false);
+        if (S.st.wrong >= 3) msg += '<br>💡 <b>힌트 2</b> 첫 글자는 <b class="kw">' + esc(first.charAt(0)) + '</b>, 모두 ' + first.length + '글자예요.';
+        else msg += '<br>💡 <b>힌트</b> ' + U.inline(sc.hint || '이야기를 다시 읽어 보세요!');
+        $('#lock-fb').innerHTML = '<div class="hint">' + msg + '<div class="muted small">' + S.st.wrong + '번 틀렸어요' + (S.st.wrong < 5 ? ' · 5번 틀리면 정답을 알려 줘요' : '') + '</div></div>';
+      }
+      function open(solved) {
+        S.st.done = true;
+        input.disabled = true;
+        $('#unlock').disabled = true;
+        var good = solved && S.st.wrong <= 1;
+        S.st.logs = [{ sceneId: sc.id, type: 'lock', value: solved ? 'open' : 'reveal', correct: solved && S.st.wrong === 0, tries: S.st.wrong }];
+        if (good) { S.st.stamps = 1; stampEffect(); }
+        $('#lock-icon').textContent = '🔓';
+        $('#lock').classList.add('opened');
+        if (!solved) input.value = (String(sc.answer || '').split('|')[0] || '').trim();
+        var head = solved ? (good ? '🎉 잠금 해제! 도장 하나 획득!' : '🔓 잠금 해제! 끝까지 해냈어요.') : '정답은 <b>' + esc(input.value) + '</b>였어요. 금고를 열어 줄게요!';
+        $('#lock-fb').innerHTML = '<div class="explain ' + (solved ? 'ok' : 'no') + '"><div class="ex-head">' + head + '</div>' +
+          (sc.explain ? U.richText(sc.explain, { name: S.char.name, dialogue: false }) : '') + '</div>';
+        nextButton();
+      }
+    },
+
     // ---------- 우리 반 단톡방: 선생님이 승인한 글을 모아 보기 ----------
     '모아보기': function (sc) {
       $('#body').innerHTML = '<div class="chat"><div class="chat-bar"><span>' + esc(S.cls) + '반 단톡방</span><small id="feed-n"></small></div>' +
@@ -402,6 +451,9 @@ var GroupView = (function () {
       poll(true);
     }
   };
+
+  // 비밀번호 비교: 띄어쓰기·문장 부호·영문 대소문자 무시
+  function normCode(v) { return String(v || '').toUpperCase().replace(/[\s.,·\-_'"「」『』()]/g, ''); }
 
   // 단톡방 한 줄 → 메시지 정보
   function chatLine(line) {
@@ -624,7 +676,7 @@ var GroupView = (function () {
   // 학생이 지금 화면에서 무언가 하고 있는지 (고르기·퀴즈·투표·글쓰기)
   function busy() {
     var sc = S.scene;
-    return !!(sc && ['선택', '퀴즈', '투표', '글쓰기', '단톡방', '분류'].indexOf(sc.type) >= 0);
+    return !!(sc && ['선택', '퀴즈', '투표', '글쓰기', '단톡방', '분류', '암호'].indexOf(sc.type) >= 0);
   }
 
   function onPoll(d) {

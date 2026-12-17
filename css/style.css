@@ -440,3 +440,16 @@ blockquote { margin: 8px 0; padding: 8px 14px; border-left: 4px solid var(--acce
 .sort-list li.b1 { background: #fbeee0; }
 .gate-ev { margin: -4px 0 8px 4px; }
 .t-단톡방 > h2 { display: none; }
+
+/* ---------- 3차시: 비밀 금고 ---------- */
+.clues { display: grid; gap: 8px; margin-top: 12px; }
+.clue { background: #fdf6e3; border: 2px dashed #cdb27a; border-radius: 12px; padding: 10px 14px; line-height: 1.5; animation: rise .3s; }
+.lock { margin: 16px auto 0; max-width: 460px; background: #3b3a36; border-radius: 22px; padding: 18px; display: flex; flex-direction: column; gap: 12px; align-items: stretch; box-shadow: var(--shadow); }
+.lock.shake { animation: shake .35s; }
+.lock.opened { background: var(--ok); }
+.lock-icon { text-align: center; font-size: 54px; line-height: 1.1; }
+.lock .code { font-size: 1.5em; text-align: center; letter-spacing: .15em; font-weight: 800; }
+.t-암호 .art { display: none; }
+.local-badge.demo { right: auto; left: 10px; background: #2b241c; color: #fff; border-color: #2b241c; font-size: 13px; padding: 4px 12px; }
+.demo-warn { background: #2b241c; color: #fff; border-radius: 14px; padding: 12px 16px; margin-bottom: 14px; }
+.demo-panel { border: 2px solid #2b241c; }

@@ -247,3 +247,37 @@ test('모둠이 다른 기기로 옮겨도 진행·도장·기록이 버려지�
   const old = ok(env.call(Object.assign({}, base, { idx: 7, sceneId: 'S7', stampsAdd: 0, seq: 3 })));
   assert.strictEqual(old.pos['1'], 7);
 });
+
+test('3차시 콘텐츠 형식: 비밀 금고·단계', () => {
+  const env = makeEnv();
+  env.ctx.setup();
+  const { content } = ok(env.call({ action: 'bootstrap' }));
+  const Core = env.ctx.Core;
+  for (let c = 1; c <= 6; c++) {
+    const seq = Core.buildSequence(content.scenes, 3, c);
+    assert.strictEqual(seq.length, 18, '인물 ' + c + ' 장면 수');
+    assert.strictEqual(seq.find(x => x.id === 'L3-09').char, c, '인물별 1940년 장면');
+    const locks = seq.filter(x => x.type === '암호');
+    assert.strictEqual(locks.length, 4, '금고 4개');
+    locks.forEach(x => { assert.ok(x.answer.length > 0, x.id + ' 정답'); assert.ok(x.hint, x.id + ' 힌트'); });
+    const gates = seq.filter(x => x.type === '대기').map(x => x.gate);
+    assert.strictEqual(JSON.stringify(gates), '[1,2]');
+    seq.filter(x => x.type === '선택').forEach(x => x.options.forEach(o => assert.ok(o.includes('=>'), x.id)));
+  }
+});
+
+test('리포트: 비밀 금고는 첫 시도 정답으로 센다', () => {
+  const env = makeEnv();
+  env.ctx.setup();
+  ok(env.call({ action: 'join', cls: 'A', group: 1, members: ['가'], count: 1 }));
+  ok(env.call({ action: 'progress', cls: 'A', group: 1, lesson: 3, idx: 3, total: 18, sceneId: 'L3-04', title: 't', year: 1927, stampsAdd: 1, seq: 1, dev: 'd',
+    logs: [{ sceneId: 'L3-03', type: 'lock', value: 'open', correct: true, tries: 0 }] }));
+  ok(env.call({ action: 'progress', cls: 'A', group: 1, lesson: 3, idx: 5, total: 18, sceneId: 'L3-06', title: 't', year: 1932, stampsAdd: 0, seq: 2, dev: 'd',
+    logs: [{ sceneId: 'L3-05', type: 'lock', value: 'open', correct: false, tries: 2 }] }));
+  const rep = ok(env.call({ action: 'tReport', pin: '1234', cls: 'A' }));
+  const g = rep.groups.find(x => x.group === 1);
+  assert.strictEqual(g.quiz, 2);
+  assert.strictEqual(g.firstTry, 1);
+  assert.ok(rep.quiz.some(q => q.id === 'L3-03' && q.rate === 100));
+  assert.ok(rep.quiz.some(q => q.id === 'L3-05' && q.rate === 0));
+});

@@ -440,7 +440,7 @@ var Core = (function () {
         G.vote++;
       } else if (l.type === 'choice') {
         G.choice++;
-      } else if (l.type === 'quiz') {
+      } else if (l.type === 'quiz' || l.type === 'lock') { // 비밀 금고도 첫 시도 정답으로 셈
         G.quiz++;
         if (l.correct === 'Y') G.firstTry++;
         quiz[l.sceneId] = quiz[l.sceneId] || { n: 0, first: 0 };

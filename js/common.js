@@ -26,8 +26,12 @@ var U = (function () {
   ];
   function fillName(text, name) {
     if (!name) return String(text || '').replace(/\{이름\}/g, '우리 인물');
-    return String(text || '').replace(/\{이름\}(이라면|이에요|이야|이는|이|은|을|과|가|는|를|와|라면|예요)?/g, function (m, j) {
+    return String(text || '').replace(/\{이름\}(이라면|이에요|이야|이는|으로|이|은|을|과|가|는|를|와|라면|예요|로)?/g, function (m, j) {
       if (!j) return name;
+      if (j === '으로' || j === '로') { // ㄹ받침 뒤에는 "로"
+        var last = String(name).trim().slice(-1).charCodeAt(0) - 0xac00;
+        return name + (hasBatchim(name) && last % 28 !== 8 ? '으로' : '로');
+      }
       var b = hasBatchim(name);
       for (var i = 0; i < JOSA.length; i++) {
         if (JOSA[i][0] === j || JOSA[i][1] === j) return name + (b ? JOSA[i][0] : JOSA[i][1]);
@@ -83,7 +87,9 @@ var U = (function () {
     return m + ':' + (s < 10 ? '0' : '') + s;
   }
 
+  var SP = /[?&]demo=1(&|$)/.test(location.search) ? 'kh_d_' : 'kh_';
   function store(key, val) {
+    key = SP.slice(3) + key;
     try {
       if (val === undefined) { var v = localStorage.getItem('kh_' + key); return v ? JSON.parse(v) : null; }
       if (val === null) localStorage.removeItem('kh_' + key);
@@ -137,6 +143,7 @@ var U = (function () {
   }
 
   function localBadge() {
+    if (Api.demo) return '<div class="local-badge demo" title="실제 학생 데이터가 아니에요">🎬 시연 모드 · 가상 데이터</div>';
     if (!Api.local) return '';
     return '<div class="local-badge" title="config.js에 API_URL을 넣으면 Google 시트와 연결됩니다">로컬 체험 모드</div>';
   }

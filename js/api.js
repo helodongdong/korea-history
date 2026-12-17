@@ -3,7 +3,9 @@
  */
 var Api = (function () {
   'use strict';
-  var local = !CONFIG.API_URL;
+  // 시연 모드(&demo=1)는 Google 시트에 닿지 않고 이 브라우저 안에서만 돌아감
+  var demo = /[?&]demo=1(&|$)/.test(location.search);
+  var local = demo || !CONFIG.API_URL;
 
   function call(action, data) {
     var req = Object.assign({ action: action }, data || {});
@@ -38,5 +40,5 @@ var Api = (function () {
 
   function netError(msg) { var e = new Error(msg); e.network = true; return e; }
 
-  return { call: call, local: local };
+  return { call: call, local: local, demo: demo };
 })();
