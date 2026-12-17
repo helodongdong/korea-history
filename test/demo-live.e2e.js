@@ -45,6 +45,40 @@ const R = []; const check = (n, c, d) => R.push((c ? 'PASS ' : 'FAIL ') + n + (d
     if ((await t.textContent('#rep')) !== text0) { changed = true; break; }
   }
   check('결과 탭을 보고만 있어도 내용이 저절로 바뀜', changed, ((Date.now() - t1) / 1000).toFixed(0) + '초');
+  // 갱신 간격: 10초 동안 업데이트 시각이 몇 번 바뀌는지
+  const stamps = new Set(); const t2 = Date.now();
+  while (Date.now() - t2 < 10000) { stamps.add(await t.textContent('#rep-live')); await t.waitForTimeout(200); }
+  check('시연에서는 약 1초마다 새 결과를 불러옴', stamps.size >= 8, '10초 동안 ' + stamps.size + '번');
+  // 바뀐 줄이 노랗게 빛나는지 (바뀐 줄을 실제로 잡아서 색을 확인)
+  let lit = null; const t3 = Date.now();
+  while (!lit && Date.now() - t3 < 30000) {
+    lit = await t.evaluate(() => { const e = document.querySelector('#rep .rep-chg'); if (!e) return null; return { tag: e.className, text: e.textContent.trim().slice(0, 30), bg: getComputedStyle(e).backgroundColor }; });
+    if (!lit) await t.waitForTimeout(150);
+  }
+  check('바뀐 줄이 노랗게 표시됨', !!lit && /rgba?\(255, 2\d\d, \d+/.test(lit.bg), lit ? lit.tag + ' · ' + lit.text + ' · ' + lit.bg : '없음');
+  let news = ''; const t4 = Date.now();
+  while (!news && Date.now() - t4 < 20000) { news = await t.evaluate(() => { const b = document.getElementById('rep-news'); return b && !b.hidden ? b.textContent : ''; }); if (!news) await t.waitForTimeout(150); }
+  check('위쪽에 "방금 바뀜" 표시', /방금 바뀜/.test(news), news);
+  if (SHOT) await t.screenshot({ path: SHOT + '/report-news.png' });
+  if (news) {
+    await t.click('#rep-news [data-news]').catch(() => {}); await t.waitForTimeout(900);
+    if (SHOT) await t.screenshot({ path: SHOT + '/report-glow.png' });
+    check('"방금 바뀜"을 누르면 그 부분으로 이동', (await t.evaluate(() => window.scrollY)) > 100);
+    await t.evaluate(() => window.scrollTo(0, 0));
+  }
+  // 가상 모둠을 멈추면 아무것도 빛나지 않아야 함 (시각만 바뀌는 깜빡임 없음)
+  await g.click('#auto-ctl');
+  await t.click('[data-tab="settings"]'); await t.click('#demo-pause'); await t.click('[data-tab="report"]');
+  await t.waitForTimeout(6000);
+  const n0 = await t.evaluate(() => { window.__chg = 0; new MutationObserver(m => m.forEach(r => { if (r.target.classList && r.target.classList.contains('rep-chg')) window.__chg++; })).observe(document.getElementById('rep'), { subtree: true, attributes: true, attributeFilter: ['class'] }); return 0; });
+  await t.waitForTimeout(6000);
+  const n1 = await t.evaluate(() => window.__chg);
+  check('변화가 없으면 빛나지 않음', n1 === 0, String(n1));
+  const scrollY0 = await t.evaluate(() => { window.scrollTo(0, 600); return window.scrollY; });
+  await t.waitForTimeout(3000);
+  check('업데이트 중에도 스크롤 위치 유지', Math.abs((await t.evaluate(() => window.scrollY)) - scrollY0) < 5);
+  await t.click('[data-tab="settings"]'); await t.click('#demo-pause'); await t.click('[data-tab="report"]'); await g.click('#auto-ctl');
+  await t.waitForTimeout(2000);
   check('자동 업데이트 시각 표시', /자동 업데이트/.test(await t.textContent('#rep-live')), [...updates].slice(-2).join(' → '));
   // 전체 반 / 반 전환과 새로고침 버튼도 그대로 동작
   await t.click('[data-scope="all"]'); await t.waitForTimeout(2500);

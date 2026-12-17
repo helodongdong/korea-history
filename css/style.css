@@ -465,5 +465,13 @@ blockquote { margin: 8px 0; padding: 8px 14px; border-left: 4px solid var(--acce
 .speed-seg button.on { background: #f3b33d; color: #2b241c; }
 .auto-tap { box-shadow: 0 0 0 6px rgba(37, 125, 224, .45) !important; transform: scale(.97); transition: transform .15s, box-shadow .15s; }
 #rep-live { margin-left: auto; }
-.rep-flash { animation: repFlash 1.2s ease-out; }
-@keyframes repFlash { 0% { background: rgba(255, 214, 102, .35); } 100% { background: transparent; } }
+#rep [style*="width"] { transition: width .7s ease; }
+.rep-chg { animation: repChg 2.4s ease-out; border-radius: 8px; }
+@keyframes repChg {
+  0% { background-color: #ffd84d; box-shadow: 0 0 0 4px #ffd84d; }
+  60% { background-color: rgba(255, 216, 77, .45); box-shadow: 0 0 0 4px rgba(255, 216, 77, .45); }
+  100% { background-color: transparent; box-shadow: 0 0 0 4px transparent; }
+}
+.rep-news { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; font-weight: 700; font-size: 14px; padding: 4px 8px; border-radius: 10px; background: #fff4c2; }
+.rep-news[hidden] { display: none; }
+.rep-news button { border: 0; background: #ffd84d; color: #2b241c; border-radius: 99px; padding: 3px 10px; font-weight: 700; font-size: 13px; cursor: pointer; }

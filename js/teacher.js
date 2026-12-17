@@ -407,8 +407,57 @@ var TeacherView = (function () {
       .catch(function (e) { U.toast(e.message); });
   }
 
-  // 결과 자동 업데이트: 시연은 4초, 실제 수업은 15초마다 (서버 부담을 줄이려고 더 길게)
-  var REP_EVERY = Api.demo ? 4000 : 15000;
+  // 결과 자동 업데이트: 시연은 1초, 실제 수업은 15초마다 (서버 부담을 줄이려고 더 길게)
+  var REP_EVERY = Api.demo ? 800 : 15000; // 시연: 불러오는 시간까지 합쳐 약 1초
+  if (Api.demo) setInterval(function () { if (S.tab === 'report') refreshReport(false); }, 250);
+
+  // 바뀐 부분만 고쳐 넣기 → 막대는 부드럽게 늘어나고, 바뀐 줄은 노랗게 빛남
+  var CHG_UNIT = 'tr, .hero, .qbar, .vrow, .bar-line, li, h4, p';
+  function markChanged(node) {
+    var el = node.nodeType === 1 ? node : node.parentElement;
+    if (!el) return;
+    var u = el.closest(CHG_UNIT) || el;
+    u.classList.remove('rep-chg'); void u.offsetWidth; u.classList.add('rep-chg');
+    var panel = u.closest('.panel');
+    if (panel && repNews.indexOf(panel) < 0) repNews.push(panel);
+  }
+  var repNews = [];
+  // 위쪽에 "방금 바뀐 곳" 표시 → 누르면 그 부분으로 이동 (아래쪽 표가 바뀌어도 알 수 있게)
+  function showNews() {
+    var box = $('#rep-news');
+    if (!box || !repNews.length) return;
+    var panels = repNews.slice(); repNews = [];
+    box.innerHTML = '✨ 방금 바뀜: ' + panels.map(function (p, i) {
+      var h = p.querySelector('h3'), t = '';
+      if (h) Array.prototype.forEach.call(h.childNodes, function (n) { if (n.nodeType === 3) t += n.nodeValue; });
+      t = t.split('·')[0].replace(/\s+/g, ' ').trim() || '결과';
+      return '<button data-news="' + i + '">' + esc(t) + '</button>';
+    }).join('');
+    box.hidden = false;
+    box.classList.remove('rep-chg'); void box.offsetWidth; box.classList.add('rep-chg');
+    U.$all('[data-news]', box).forEach(function (b) { b.onclick = function () { panels[Number(b.dataset.news)].scrollIntoView({ behavior: 'smooth', block: 'center' }); }; });
+    clearTimeout(showNews.t); showNews.t = setTimeout(function () { box.hidden = true; }, 6000);
+  }
+  function morph(a, b) {
+    var ac = a.childNodes, bc = b.childNodes, i;
+    for (i = 0; i < bc.length; i++) {
+      var x = ac[i], y = bc[i];
+      if (!x) { var n = y.cloneNode(true); a.appendChild(n); if (n.nodeType === 1) markChanged(n); continue; }
+      if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { var r = y.cloneNode(true); a.replaceChild(r, x); if (r.nodeType === 1) markChanged(r); continue; }
+      if (x.nodeType === 3) { if (x.nodeValue !== y.nodeValue) { x.nodeValue = y.nodeValue; markChanged(x); } continue; }
+      if (x.nodeType !== 1) continue;
+      var k, attrs = y.attributes;
+      for (k = 0; k < attrs.length; k++) {
+        if (x.getAttribute(attrs[k].name) !== attrs[k].value) {
+          x.setAttribute(attrs[k].name, attrs[k].value);
+          if (attrs[k].name === 'style') markChanged(x);
+        }
+      }
+      for (k = x.attributes.length - 1; k >= 0; k--) if (!y.hasAttribute(x.attributes[k].name)) x.removeAttribute(x.attributes[k].name);
+      morph(x, y);
+    }
+    while (ac.length > bc.length) a.removeChild(a.lastChild);
+  }
   var repBusy = false, repAt = 0, repHtml = '';
   function refreshReport(force) {
     if (repBusy || (!force && Date.now() - repAt < REP_EVERY)) return;
@@ -419,9 +468,9 @@ var TeacherView = (function () {
       if (!r || !el || S.tab !== 'report' || scope !== S.reportScope) return;
       var html = reportHtml(r);
       if (html !== repHtml || el.querySelector('.spinner')) {
-        var changed = repHtml && html !== repHtml;
-        repHtml = html; el.innerHTML = html;
-        if (changed) { el.classList.remove('rep-flash'); void el.offsetWidth; el.classList.add('rep-flash'); }
+        if (repHtml && !el.querySelector('.spinner')) { var tmp = document.createElement('div'); tmp.innerHTML = html; repNews = []; morph(el, tmp); showNews(); }
+        else el.innerHTML = html;
+        repHtml = html;
       }
       var st = $('#rep-live');
       if (st) st.textContent = '🔄 자동 업데이트 · ' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -432,7 +481,7 @@ var TeacherView = (function () {
     if (!full) { refreshReport(false); return; }
     repHtml = '';
     body.innerHTML = '<div class="rep-ctrl"><div class="seg"><button data-scope="cls">' + esc(S.settings['class']) + '반</button><button data-scope="all">전체 반</button></div>' +
-      '<button class="btn ghost" id="rep-refresh">새로고침</button><button class="btn ghost" id="rep-copy">발표용 요약 복사</button><span class="muted small" id="rep-live"></span></div><div id="rep"><div class="spinner"></div></div>';
+      '<button class="btn ghost" id="rep-refresh">새로고침</button><button class="btn ghost" id="rep-copy">발표용 요약 복사</button><span class="rep-news" id="rep-news" hidden></span><span class="muted small" id="rep-live"></span></div><div id="rep"><div class="spinner"></div></div>';
     var draw = function () {
       U.$all('[data-scope]', body).forEach(function (b) { b.classList.toggle('on', b.dataset.scope === S.reportScope); });
       repBusy = false; refreshReport(true);
