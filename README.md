@@ -115,7 +115,7 @@
 - 서버 코드는 `js/core.js`(공통 로직), `server/*.js`(시트 저장), `content/seed.js`(기본 콘텐츠)에 있습니다.
   `node tools/build-gs.js`를 실행하면 `apps-script/Code.gs`가 새로 만들어집니다.
 - Apps Script에 새 `Code.gs`를 붙여 넣은 뒤에는 **배포 → 배포 관리 → ✏️ 편집 → 버전: 새 버전 → 배포**를 해야 반영됩니다. (주소는 그대로입니다.)
-- 시험: `npm test` (서버 코드를 Google 서비스 흉내 환경에서 시험), `test/slow-browser.e2e.js` (로컬 체험 모드 화면), `test/lesson2.e2e.js` (2차시 화면), `test/lesson3.e2e.js` (3차시 화면 + 시연 모드), `test/live-lesson2.e2e.js` (2차시 실제 서버 화면, T반), `test/live-browser.e2e.js` (실제 서버 화면, 테스트용 T반 사용)
+- 시험: `npm test` (서버 코드를 Google 서비스 흉내 환경에서 시험), `test/slow-browser.e2e.js` (로컬 체험 모드 화면), `test/lesson2.e2e.js` (2차시 화면), `test/lesson3.e2e.js` (3차시 화면 + 시연 모드), `test/live-lesson3.e2e.js` (3차시 실제 서버 화면, T반), `test/live-lesson2.e2e.js` (2차시 실제 서버 화면, T반), `test/live-browser.e2e.js` (실제 서버 화면, 테스트용 T반 사용)
 
 ```
 index.html          화면 하나 (주소의 ?view= 에 따라 화면이 바뀜)
