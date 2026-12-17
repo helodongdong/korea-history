@@ -17,6 +17,13 @@
  */
 var Core = (function () {
   'use strict';
+  // 서버 코드 버전: 배포가 제대로 되었는지 확인할 때 씀 (교사 화면 ⚙️ 설정에도 보임)
+  var VERSION = '2026-12-17 · 3차시';
+  function SEED_LESSONS() {
+    var n = {};
+    if (typeof SEED !== 'undefined') SEED.scenes.forEach(function (x) { n[x.lesson] = (n[x.lesson] || 0) + 1; });
+    return n;
+  }
 
   // ---- 시트 머리글(한글) ↔ 프로그램 이름 ----
   var HEADERS = {
@@ -167,7 +174,7 @@ var Core = (function () {
   }
 
   var PUBLIC = {
-    ping: function () { return { pong: true, now: now() }; },
+    ping: function () { return { pong: true, now: now(), version: VERSION, lessons: SEED_LESSONS() }; },
 
     bootstrap: function (req, S) {
       var s = normSettings(S.getSettings());
@@ -484,6 +491,7 @@ var Core = (function () {
   }
 
   return {
+    VERSION: VERSION,
     HEADERS: HEADERS,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     normSettings: normSettings,

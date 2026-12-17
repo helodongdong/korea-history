@@ -517,10 +517,15 @@ var TeacherView = (function () {
       '<button class="btn danger" id="reset">초기화</button></div></div>' +
       '<div class="panel"><h3>ℹ️ 연결 정보</h3><p>' + (Api.local ? '<b>로컬 체험 모드</b> — js/config.js 에 API_URL을 넣으면 Google 시트와 연결돼요.' : 'Google 시트와 연결됨') + '</p>' +
       '<p class="muted small">PIN은 Google 시트의 <b>설정</b> 탭에서 바꿀 수 있어요.</p>' +
+      '<p class="muted small">서버 코드 버전: <b id="srv-ver">확인 중…</b> <span class="muted">(이 화면 버전: ' + esc(Core.VERSION) + ')</span></p>' +
       '<button class="btn ghost" id="logout">로그아웃</button>' + (Api.local ? ' <button class="btn ghost" id="wipe">체험 데이터 모두 지우기</button>' : '') + '</div></div>';
     $('#reload').onclick = function () {
       T('tReload').then(function (d) { S.content = d.content; U.toast('반영했어요! (버전 ' + d.contentVersion + ')'); poll(); }).catch(function (e) { U.toast(e.message); });
     };
+    Api.call('ping').then(function (d) {
+      var el = $('#srv-ver');
+      if (el) el.innerHTML = esc(d.version || '예전 버전') + (d.version === Core.VERSION ? ' ✅' : ' ⚠️ Code.gs를 새로 붙여 넣고 새 버전으로 배포해 주세요');
+    }).catch(function () {});
     var imp = $('#imp');
     if (imp) imp.onclick = function () {
       var n = Number($('#imp-lesson').value);
