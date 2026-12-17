@@ -763,13 +763,25 @@ var GroupView = (function () {
     var run = 0; // 장면이 바뀔 때마다 늘어남 → 예전 장면의 동작은 멈춤
     var MEMBERS = ['학생1', '학생2', '학생3', '학생4'];
     // 빠르기: 기다리는 시간에 곱하는 값 (작을수록 빠름). 주소에 &speed=0.3 처럼 붙여 바꿀 수 있어요.
-    var SPEED = Number((location.search.match(/[?&]speed=([\d.]+)/) || [])[1]) || 0.45;
+    // 화면 아래 속도 버튼으로도 바꿀 수 있어요 (이 창에서 고른 속도가 우선).
+    var SPEEDS = [[0.3, '매우 빠름'], [0.45, '빠름'], [0.7, '보통'], [1, '느림']];
+    var SPEED = Number(sessionStorage.getItem('kh_speed')) || Number((location.search.match(/[?&]speed=([\d.]+)/) || [])[1]) || 0.45;
 
     function panel() {
       if (!Api.demo || document.getElementById('auto-ctl')) return;
-      var b = U.h('<button id="auto-ctl" class="auto-ctl"></button>');
-      document.body.appendChild(b);
-      label();
+      var bar = U.h('<div class="auto-bar"><button id="auto-ctl" class="auto-ctl"></button><div class="speed-seg" role="group" aria-label="자동 진행 속도">' +
+        SPEEDS.map(function (x) { return '<button data-speed="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div></div>');
+      document.body.appendChild(bar);
+      var b = bar.querySelector('#auto-ctl');
+      U.$all('[data-speed]', bar).forEach(function (x) {
+        x.onclick = function () {
+          SPEED = Number(x.dataset.speed);
+          sessionStorage.setItem('kh_speed', String(SPEED));
+          speedLabel();
+          U.toast('자동 진행 속도: ' + x.textContent);
+        };
+      });
+      label(); speedLabel();
       b.onclick = function () {
         enabled = !enabled;
         sessionStorage.setItem('kh_auto', enabled ? 'on' : 'off');
@@ -777,6 +789,9 @@ var GroupView = (function () {
         if (enabled) { if (!S.g && $('.group-btn')) join(); else if (S.scene) scene(S.scene); }
         else run++;
       };
+    }
+    function speedLabel() {
+      U.$all('[data-speed]').forEach(function (x) { x.classList.toggle('on', Number(x.dataset.speed) === SPEED); });
     }
     function label() { var b = document.getElementById('auto-ctl'); if (b) b.textContent = enabled ? '⏸ 자동 진행 중' : '▶ 자동 진행'; }
 

@@ -458,5 +458,12 @@ blockquote { margin: 8px 0; padding: 8px 14px; border-left: 4px solid var(--acce
 .g-exit:active { transform: scale(.96); }
 
 /* 시연 모드 자동 진행 */
-.auto-ctl { position: fixed; left: 10px; bottom: 44px; z-index: 6; background: #2b241c; color: #fff; border: 0; border-radius: 99px; padding: 6px 14px; font-size: 13px; font-weight: 700; opacity: .85; }
+.auto-bar { position: fixed; left: 10px; bottom: 44px; z-index: 6; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; max-width: calc(100vw - 20px); }
+.auto-ctl { background: #2b241c; color: #fff; border: 0; border-radius: 99px; padding: 6px 14px; font-size: 13px; font-weight: 700; opacity: .85; }
+.speed-seg { display: flex; background: rgba(43, 36, 28, .85); border-radius: 99px; padding: 3px; }
+.speed-seg button { background: transparent; color: #f3e9dc; border: 0; border-radius: 99px; padding: 4px 10px; font-size: 12px; font-weight: 700; }
+.speed-seg button.on { background: #f3b33d; color: #2b241c; }
 .auto-tap { box-shadow: 0 0 0 6px rgba(37, 125, 224, .45) !important; transform: scale(.97); transition: transform .15s, box-shadow .15s; }
+#rep-live { margin-left: auto; }
+.rep-flash { animation: repFlash 1.2s ease-out; }
+@keyframes repFlash { 0% { background: rgba(255, 214, 102, .35); } 100% { background: transparent; } }

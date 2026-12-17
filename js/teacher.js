@@ -407,13 +407,35 @@ var TeacherView = (function () {
       .catch(function (e) { U.toast(e.message); });
   }
 
+  // 결과 자동 업데이트: 시연은 4초, 실제 수업은 15초마다 (서버 부담을 줄이려고 더 길게)
+  var REP_EVERY = Api.demo ? 4000 : 15000;
+  var repBusy = false, repAt = 0, repHtml = '';
+  function refreshReport(force) {
+    if (repBusy || (!force && Date.now() - repAt < REP_EVERY)) return;
+    repBusy = true;
+    var scope = S.reportScope;
+    loadReport(scope).then(function (r) {
+      var el = $('#rep');
+      if (!r || !el || S.tab !== 'report' || scope !== S.reportScope) return;
+      var html = reportHtml(r);
+      if (html !== repHtml || el.querySelector('.spinner')) {
+        var changed = repHtml && html !== repHtml;
+        repHtml = html; el.innerHTML = html;
+        if (changed) { el.classList.remove('rep-flash'); void el.offsetWidth; el.classList.add('rep-flash'); }
+      }
+      var st = $('#rep-live');
+      if (st) st.textContent = '🔄 자동 업데이트 · ' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }).then(function () { repBusy = false; repAt = Date.now(); });
+  }
+
   TAB.report = function (body, full) {
-    if (!full) return;
+    if (!full) { refreshReport(false); return; }
+    repHtml = '';
     body.innerHTML = '<div class="rep-ctrl"><div class="seg"><button data-scope="cls">' + esc(S.settings['class']) + '반</button><button data-scope="all">전체 반</button></div>' +
-      '<button class="btn ghost" id="rep-refresh">새로고침</button><button class="btn ghost" id="rep-copy">발표용 요약 복사</button></div><div id="rep"><div class="spinner"></div></div>';
+      '<button class="btn ghost" id="rep-refresh">새로고침</button><button class="btn ghost" id="rep-copy">발표용 요약 복사</button><span class="muted small" id="rep-live"></span></div><div id="rep"><div class="spinner"></div></div>';
     var draw = function () {
       U.$all('[data-scope]', body).forEach(function (b) { b.classList.toggle('on', b.dataset.scope === S.reportScope); });
-      loadReport(S.reportScope).then(function (r) { if (r) $('#rep').innerHTML = reportHtml(r); });
+      repBusy = false; refreshReport(true);
     };
     U.$all('[data-scope]', body).forEach(function (b) { b.onclick = function () { S.reportScope = b.dataset.scope; draw(); }; });
     $('#rep-refresh').onclick = draw;
