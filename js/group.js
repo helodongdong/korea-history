@@ -69,6 +69,7 @@ var GroupView = (function () {
       this.textContent = '참여하는 중…';
       doJoin(cls, chosen, members).catch(function (e) { U.toast(e.message); renderJoin(); });
     };
+    Auto.join();
   }
 
   function doJoin(cls, group, members) {
@@ -142,6 +143,7 @@ var GroupView = (function () {
     S.root.innerHTML = html;
     var fn = RENDER[sc.type] || RENDER['스토리'];
     fn(sc);
+    Auto.scene(sc);
   }
 
   function nextButton(label) {
@@ -502,7 +504,7 @@ var GroupView = (function () {
       if (S.st.token !== my || !$('#chat-list')) return;
       if (i >= items.length) { typing.hidden = true; done(); return; }
       var it = items[i];
-      var wait = S.st.fast || it.kind === 'date' ? 0 : Math.min(2600, 700 + it.text.length * 35);
+      var wait = S.st.fast || it.kind === 'date' ? 0 : Math.min(2600, 700 + it.text.length * 35) * Auto.chatScale();
       typing.hidden = !wait || it.me;
       if (wait) typing.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       var t = setTimeout(go, wait);
@@ -746,6 +748,175 @@ var GroupView = (function () {
     chip.classList.toggle('soon', left > 0 && left < 60000);
     chip.textContent = left > 0 ? '⏱ ' + U.fmtTime(left) : '⏰ 시간 끝!';
   }
+
+  // ---------------- 시연 모드 자동 진행 (&demo=1) ----------------
+  // 실제 모둠처럼 화면을 눌러 가며 스스로 진행합니다. 가끔 퀴즈를 틀려 힌트도 보고, 글자도 한 자씩 입력합니다.
+  // 왼쪽 아래 버튼으로 멈추거나 다시 움직일 수 있어요. (주소에 &auto=0 을 붙이면 처음부터 멈춘 상태)
+  var Auto = (function () {
+    var enabled = Api.demo && !/[?&]auto=0(&|$)/.test(location.search) && sessionStorage.getItem('kh_auto') !== 'off';
+    var run = 0; // 장면이 바뀔 때마다 늘어남 → 예전 장면의 동작은 멈춤
+    var MEMBERS = ['학생1', '학생2', '학생3', '학생4'];
+
+    function panel() {
+      if (!Api.demo || document.getElementById('auto-ctl')) return;
+      var b = U.h('<button id="auto-ctl" class="auto-ctl"></button>');
+      document.body.appendChild(b);
+      label();
+      b.onclick = function () {
+        enabled = !enabled;
+        sessionStorage.setItem('kh_auto', enabled ? 'on' : 'off');
+        label();
+        if (enabled) { if (S.scene) scene(S.scene); else if ($('.group-grid')) join(); }
+        else run++;
+      };
+    }
+    function label() { var b = document.getElementById('auto-ctl'); if (b) b.textContent = enabled ? '⏸ 자동 진행 중' : '▶ 자동 진행'; }
+
+    function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+    function alive(my) { return enabled && my === run; }
+    // 누르는 모습 보이기
+    async function tap(el, my) {
+      if (!el || !alive(my)) return false;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      await sleep(450);
+      if (!alive(my)) return false;
+      el.classList.add('auto-tap');
+      await sleep(350);
+      el.classList.remove('auto-tap');
+      if (!alive(my) || el.disabled) return false;
+      el.click();
+      return true;
+    }
+    async function type(el, text, my) {
+      if (!el) return;
+      el.focus();
+      for (var i = 0; i < text.length; i++) {
+        if (!alive(my)) return;
+        el.value += text.charAt(i);
+        el.dispatchEvent(new Event('input'));
+        await sleep(110 + Math.random() * 90);
+      }
+    }
+    async function waitFor(sel, my, ms) {
+      var end = Date.now() + (ms || 600000);
+      while (alive(my) && Date.now() < end) { var el = $(sel); if (el) return el; await sleep(300); }
+      return null;
+    }
+    function readTime(sc) {
+      var n = (sc.text || '').length + (sc.explain || '').length / 2;
+      return Math.max(2500, Math.min(6500, 1500 + n * 25));
+    }
+    function pick(n) { return Math.floor(Math.random() * n); }
+
+    async function join() {
+      panel();
+      if (!enabled) return;
+      var my = ++run;
+      await sleep(1500);
+      if (!await tap($('.group-btn[data-g="1"]'), my)) return;
+      var ins = U.$all('.member-inputs input', S.root);
+      for (var i = 0; i < ins.length; i++) { await type(ins[i], MEMBERS[i], my); await sleep(200); }
+      await sleep(500);
+      await tap($('#join-go'), my);
+    }
+
+    async function scene(sc) {
+      panel();
+      if (!enabled) return;
+      var my = ++run;
+      var next = async function (wait) { await sleep(wait); var n = await waitFor('#next', my); await sleep(600); await tap(n, my); };
+      try {
+        switch (sc.type) {
+          case '선택': {
+            await sleep(2500);
+            await tap(U.$all('.choice', S.root)[pick(sc.options.length)], my);
+            return next(3500);
+          }
+          case '퀴즈': {
+            await sleep(2500);
+            var ans = Number(sc.answer) || (sc.answer === 'O' ? 1 : 2);
+            if (Math.random() < 0.3) {
+              var wrong = U.$all('[data-i]', S.root).filter(function (b) { return Number(b.dataset.i) !== ans; });
+              await tap(wrong[pick(wrong.length)], my);
+              await sleep(2500);
+            }
+            await tap($('[data-i="' + ans + '"]'), my);
+            return next(3500);
+          }
+          case '투표': {
+            await sleep(1500);
+            var need = S.g.count || 4;
+            for (var v = 0; v < need; v++) {
+              var r = Math.random(), k = r < 0.5 ? 0 : r < 0.85 ? 1 : 2;
+              await tap(U.$all('.vote', S.root)[k], my);
+              await sleep(900);
+            }
+            return next(1000);
+          }
+          case '글쓰기': {
+            await sleep(2500);
+            var chips = U.$all('.chip', S.root);
+            var ci = pick(Math.max(1, chips.length));
+            if (chips.length) await tap(chips[ci], my);
+            var ends = { 1: ' 우리 땅을 지키고 싶었다.', 2: ' 친구들과 함께 만세를 불렀다!', 3: ' 가족을 끌어안고 한참을 울었다.' };
+            await type($('textarea.write'), (chips.length ? '' : '나는') + (ends[S.lesson] || ' 끝까지 포기하지 않았다.'), my);
+            await sleep(1000);
+            await tap($('#send'), my);
+            return next(2000);
+          }
+          case '단톡방': {
+            if (sc.options.length) {
+              var reply = await waitFor('.reply', my);
+              await sleep(2500);
+              await tap(U.$all('.reply', S.root)[pick(sc.options.length)], my);
+            }
+            return next(3500);
+          }
+          case '분류': {
+            for (var c = 0; c < 20 && alive(my); c++) {
+              var card = await waitFor('#sort-card, .sort-sum', my);
+              if (!card || card.classList.contains('sort-sum')) break;
+              await sleep(2200);
+              var text = card.textContent.trim();
+              var row = sc.options.map(function (o) { return o.split('=>').map(function (x) { return x.trim(); }); })
+                .filter(function (p) { return U.$all('#sort-card', S.root)[0] && p[0].replace(/\*\*/g, '') === text; })[0];
+              var bins = U.$all('.sort-bin', S.root);
+              var right = bins.filter(function (b) { return row && b.dataset.k === row[1]; })[0] || bins[0];
+              if (Math.random() < 0.2) { await tap(bins.filter(function (b) { return b !== right; })[0], my); await sleep(2000); }
+              await tap(right, my);
+              await sleep(2800);
+              await tap(await waitFor('#next', my), my);
+              await sleep(300);
+            }
+            return next(4000);
+          }
+          case '암호': {
+            await sleep(3500);
+            var code = $('#code');
+            var answer = String(sc.answer || '').split('|')[0].trim();
+            if (Math.random() < 0.3) {
+              await type(code, /^\d+$/.test(answer) ? '1919' : '독립', my);
+              await sleep(600);
+              await tap($('#unlock'), my);
+              await sleep(3000);
+              code.value = '';
+            }
+            await type(code, answer, my);
+            await sleep(600);
+            await tap($('#unlock'), my);
+            return next(4000);
+          }
+          case '대기':
+          case '모아보기':
+            return next(sc.type === '모아보기' ? 6000 : 2000);
+          default:
+            return next(readTime(sc));
+        }
+      } catch (e) { /* 화면이 바뀌면 조용히 멈춤 */ }
+    }
+
+    return { join: join, scene: scene, chatScale: function () { return enabled ? 0.6 : 1; } };
+  })();
 
   return { init: init };
 })();

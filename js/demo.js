@@ -2,7 +2,8 @@
  * demo.js — 시연 모드 (주소 끝에 &demo=1)
  * 실제 학생 접속 없이 가상 모둠(2~6모둠)이 스스로 움직여 교사 화면을 보여 줍니다.
  * 이 브라우저 안에서만 돌아가며 Google 시트에는 아무것도 보내지 않습니다. (가상 데이터)
- * 1모둠은 비워 두었습니다. 다른 탭에서 ?view=group&demo=1 로 열어 직접 시연할 수 있어요.
+ * 1모둠은 학생 화면용입니다. 다른 창에서 ?view=group&demo=1 을 열면 1모둠이 실제 모둠처럼 스스로 진행합니다.
+ * 모든 모둠이 단계에서 기다리면 잠시 뒤 단계를 열고, 학생 글을 승인하고, 사후 퀴즈를 엽니다. (발표자가 먼저 눌러도 됨)
  */
 var Demo = (function () {
   'use strict';
@@ -10,6 +11,7 @@ var Demo = (function () {
   var CLS = 'A';
   var SIM_GROUPS = [2, 3, 4, 5, 6];
   var timer = null, paused = false;
+  var waitSince = {};
 
   var WRITES = {
     1: ['나라를 빼앗겼지만 우리 땅은 우리가 지킬 거예요.', '헌병이 무서웠지만 이웃을 도와주고 싶었어요.'],
@@ -97,13 +99,55 @@ var Demo = (function () {
         stampsAdd: stamps, seq: t, dev: 'demo', logs: logs.map(function (l) { l.time = t; return l; })
       });
     });
+    autoTeacher(s, content);
     // 사후 퀴즈가 열리면 가상 학생들이 하나씩 제출
     if (s.quizMode === 'post') {
       var have = MockStore.getDiag().filter(function (d) { return d.cls === CLS && d.phase === 'post'; }).map(function (d) { return d.number; });
       var left = [];
       for (var n = 1; n <= 24; n++) if (have.indexOf(n) < 0) left.push(n);
-      if (left.length && chance(0.6)) addDiag(Core.normalizeContent(MockStore.getContent()).diag, 'post', left[rnd(left.length)], POST);
+      var dq = Core.normalizeContent(MockStore.getContent()).diag;
+      for (var m = 0; m < 2 && left.length; m++) addDiag(dq, 'post', left.splice(rnd(left.length), 1)[0], POST);
     }
+  }
+
+  // 선생님 대신: 모든 모둠이 기다리면 잠시 뒤 단계를 열고, 학생 글을 승인하고, 사후 퀴즈를 엶
+  // (발표자가 교사 화면에서 먼저 누르면 그대로 따름)
+  function autoTeacher(s, content) {
+    var lesson = s.lesson;
+    var opened = Number((s.gates || {})[String(lesson)] || 0);
+    // 글 승인 (4초 뒤)
+    MockStore.getSubmissions(CLS).forEach(function (x) {
+      if (x.status === '대기' && Date.now() - Number(x.time) > 4000) { x.status = '승인'; MockStore.putSubmission(x); }
+    });
+    var gateScene = content.scenes.filter(function (x) {
+      return x.lesson === lesson && (x.type === '대기' || (x.type === '모아보기' && x.gate)) && (x.gate || 1) === opened + 1;
+    })[0];
+    if (!gateScene) return;
+    var groups = MockStore.getGroups(CLS);
+    var all = groups.length && groups.every(function (g) {
+      var seq = Core.buildSequence(content.scenes, lesson, g.char);
+      var idx = (g.pos && g.pos[String(lesson)]) || 0;
+      return seq[idx] && seq[idx].id === gateScene.id;
+    });
+    var key = lesson + '-' + gateScene.gate;
+    if (!all) { delete waitSince[key]; return; }
+    if (!waitSince[key]) { waitSince[key] = Date.now(); return; }
+    var waited = Date.now() - waitSince[key];
+    if (/진단 퀴즈/.test(gateScene.title)) {
+      if (s.quizMode !== 'post') { if (waited > 4000) MockStore.setSettings({ quizMode: 'post' }); return; }
+      var posts = MockStore.getDiag().filter(function (d) { return d.cls === CLS && d.phase === 'post'; }).length;
+      if (posts < 20) return;
+    }
+    if (waited < (gateScene.type === '모아보기' ? 15000 : 7000)) return;
+    var gates = Object.assign({}, s.gates || {});
+    gates[String(lesson)] = gateScene.gate || 1;
+    var patch = { gates: gates };
+    if (gateScene.type === '대기' && gateScene.options.length) {
+      patch.event = { id: String(Date.now()), title: gateScene.options[0], sub: gateScene.options.slice(1).join(' '), auto: 8 };
+      patch.eventOn = true;
+    }
+    MockStore.setSettings(patch);
+    delete waitSince[key];
   }
 
   function start() {

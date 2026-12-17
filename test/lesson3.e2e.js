@@ -121,7 +121,7 @@ const check = (name, cond, detail) => { results.push((cond ? 'PASS ' : 'FAIL ') 
   await shot(d, 'demo-board');
   // 1모둠은 직접 시연
   const dg = await ctx.newPage(); watch(dg);
-  await dg.goto('http://localhost:8123/?view=group&demo=1');
+  await dg.goto('http://localhost:8123/?view=group&demo=1&auto=0');
   await dg.click('.group-btn[data-g="1"]'); await dg.click('#join-go'); await dg.waitForSelector('main.scene');
   check('시연: 1모둠 직접 참여 (3차시)', (await dg.textContent('h2')) === '작전 브리핑', await dg.textContent('h2'));
   await d.waitForTimeout(4000);

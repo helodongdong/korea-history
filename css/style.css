@@ -456,3 +456,7 @@ blockquote { margin: 8px 0; padding: 8px 14px; border-left: 4px solid var(--acce
 .t-logout { margin-left: auto; padding: .45em .9em; font-size: .9em; }
 .g-exit { border: 2px solid var(--line); background: var(--card); color: var(--ink-2); border-radius: 99px; padding: 3px 12px; font-size: 14px; font-weight: 700; }
 .g-exit:active { transform: scale(.96); }
+
+/* 시연 모드 자동 진행 */
+.auto-ctl { position: fixed; left: 10px; bottom: 44px; z-index: 6; background: #2b241c; color: #fff; border: 0; border-radius: 99px; padding: 6px 14px; font-size: 13px; font-weight: 700; opacity: .85; }
+.auto-tap { box-shadow: 0 0 0 6px rgba(37, 125, 224, .45) !important; transform: scale(.97); transition: transform .15s, box-shadow .15s; }
